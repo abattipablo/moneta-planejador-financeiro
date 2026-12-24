@@ -4,6 +4,7 @@ import { callMarketData, fetchAsset } from "../lib/useMarketData";
 import { compoundSince, getGordonPrice, getNetRate, listReferences, shiftYear, summarizeIncome } from "../lib/valuation";
 import AssetLookup from "./AssetLookup";
 import NumberInput from "./NumberInput";
+import SaveTarget from "./SaveTarget";
 
 const decimal = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percent = (value) => `${decimal.format(value)}%`;
@@ -40,7 +41,7 @@ function PriceGauge({ fair, price }) {
   );
 }
 
-function FundFairPrice({ investments }) {
+function FundFairPrice({ investments, priceTargets }) {
   const [fund, setFund] = useState(null);
   const [references, setReferences] = useState(null);
   const [typed, setTyped] = useState({});
@@ -109,6 +110,7 @@ function FundFairPrice({ investments }) {
                 {price > 0 && bookValue > 0 && <div><dt>P/VP</dt><dd>{decimal.format(price / bookValue)}</dd></div>}
                 {spread > 1 && <div><dt>Se a taxa mudar 1 ponto</dt><dd>{formatMoney(getGordonPrice(yearly, required + 1, Number(growth)))} a {formatMoney(getGordonPrice(yearly, required - 1, Number(growth)))}</dd></div>}
               </dl>
+              <SaveTarget key={fund?.ticker} options={[{ price: fair, source: "gordon" }]} priceTargets={priceTargets} ticker={fund?.ticker} />
               <details className="tool-steps">
                 <summary>Como a conta é feita</summary>
                 <ol>

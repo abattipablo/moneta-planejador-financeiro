@@ -7,6 +7,7 @@ import PortfolioBenchmarks from "../components/PortfolioBenchmarks";
 import PortfolioGoals from "../components/PortfolioGoals";
 import PortfolioPlanning from "../components/PortfolioPlanning";
 import { readPortfolioGoals, savePortfolioGoals } from "../lib/portfolioGoals";
+import { targetSources } from "../lib/priceTargets";
 import { buildPortfolioReturns } from "../lib/portfolioReturns";
 import { PaymentHistory, WealthHistory } from "../components/PortfolioHistory";
 import { guessType } from "../lib/b3Import";
@@ -82,7 +83,7 @@ function leavesNegativeBalance(position, operationToSave, editingId) {
   });
 }
 
-function Investments({ fixedIncomeInvestments, investmentOperations, investmentQuotes, investments, market, onAddOperation, onDeleteFixedIncome, onDeleteInvestment, onDeleteOperation, onGetMarketIndicators, onFetchBankInvestments, onFindAsset, onImport, onSaveFixedIncome, onUpdateOperation, userId }) {
+function Investments({ fixedIncomeInvestments, investmentOperations, investmentQuotes, investments, market, onAddOperation, onDeleteFixedIncome, onDeleteInvestment, onDeleteOperation, onGetMarketIndicators, onFetchBankInvestments, onFindAsset, onImport, onSaveFixedIncome, onUpdateOperation, priceTargets, userId }) {
   const history = usePortfolioHistory(userId);
   const today = getToday();
   const [goals, setGoals] = useState(() => readPortfolioGoals(userId));
@@ -488,7 +489,10 @@ function Investments({ fixedIncomeInvestments, investmentOperations, investmentQ
               <div className="investment-cards">
                 {sortedBy(group.positions, sortBy, (item) => item.currentValue ?? item.positionCost).map((position) => {
                   const percentage = position.positionCost > 0 ? (position.unrealizedResult / position.positionCost) * 100 : 0;
-                  const priceTarget = goals.priceTargets?.[position.id];
+                  // Os alvos antigos ficavam só no navegador, pelo id do ativo.
+                  const oldTarget = goals.priceTargets?.[position.id];
+                  const target = priceTargets.items[position.ticker] ?? (oldTarget > 0 ? { price: oldTarget, source: "manual", date: null } : null);
+                  const priceTarget = target?.price;
                   const result = getAssetResult(position, dividends, today);
                   return (
                     <article className="investment-card" key={position.id}>
@@ -502,22 +506,23 @@ function Investments({ fixedIncomeInvestments, investmentOperations, investmentQ
                           <div><dt>Variação da cotação sobre o preço médio</dt><dd>{position.currentPrice != null && position.averagePrice > 0 ? shareFormatter.format(position.currentPrice / position.averagePrice - 1) : "Indisponível"}</dd></div>
                           <div><dt>Resultado realizado em vendas</dt><dd>{currencyFormatter.format(position.realizedResult)}</dd></div>
                           <div><dt>Proventos de 12 meses sobre o custo</dt><dd>{result.yieldOnCost === null ? "—" : shareFormatter.format(result.yieldOnCost)}</dd></div>
+                          {target && <div><dt>Preço-alvo</dt><dd>{currencyFormatter.format(target.price)}</dd></div>}
+                          {target && <div><dt>Baseado em</dt><dd>{targetSources[target.source]}{target.date && ` · ${target.date.split("-").reverse().join("/")}`}</dd></div>}
+                          {target && position.currentPrice > 0 && <div><dt>Preço atual em relação ao alvo</dt><dd className={position.currentPrice > target.price ? "expense-text" : "income-text"}>{shareFormatter.format(Math.abs(position.currentPrice / target.price - 1))} {position.currentPrice > target.price ? "acima" : "abaixo"}</dd></div>}
                         </dl>
-                        <form className="portfolio-record-form" onSubmit={(event) => {
+                        <form className="portfolio-record-form" onSubmit={async (event) => {
                           event.preventDefault();
                           const raw = new FormData(event.currentTarget).get("target");
-                          const next = { ...goals, priceTargets: { ...goals.priceTargets } };
-                          if (raw === "") delete next.priceTargets[position.id];
-                          else next.priceTargets[position.id] = Number(raw);
-                          try {
+                          const error = await priceTargets.save(position.ticker, raw === "" ? null : Number(raw));
+                          if (!error && oldTarget != null) {
+                            const next = { ...goals, priceTargets: { ...goals.priceTargets } };
+                            delete next.priceTargets[position.id];
                             savePortfolioGoals(userId, next);
                             setGoals(next);
-                            setPriceTargetMessage({ id: position.id, text: raw === "" ? "Preço-alvo removido." : "Preço-alvo salvo neste navegador." });
-                          } catch {
-                            setPriceTargetMessage({ id: position.id, error: true, text: "Não foi possível salvar neste navegador." });
                           }
+                          setPriceTargetMessage({ id: position.id, error: Boolean(error), text: error ?? (raw === "" ? "Preço-alvo removido." : "Preço-alvo salvo na sua conta.") });
                         }}>
-                          <label className="form-field">Preço-alvo (R$)<input name="target" type="number" min="0.01" step="0.01" defaultValue={priceTarget ?? ""} /></label>
+                          <label className="form-field">Preço-alvo (R$)<input name="target" type="number" min="0.01" step="0.01" defaultValue={priceTarget ?? ""} key={priceTarget ?? "vazio"} /></label>
                           <button className="secondary-button" type="submit">Salvar preço-alvo</button>
                         </form>
                         {priceTargetMessage?.id === position.id && <p role={priceTargetMessage.error ? "alert" : "status"}>{priceTargetMessage.text}</p>}

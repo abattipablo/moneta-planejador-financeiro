@@ -4,6 +4,7 @@ import { callMarketData, fetchAsset } from "../lib/useMarketData";
 import { discountProfits, getAveragePayout, getExpectedGrowth, getGrowthPath, getTerminalGrowth } from "../lib/valuation";
 import AssetLookup from "./AssetLookup";
 import NumberInput from "./NumberInput";
+import SaveTarget from "./SaveTarget";
 
 const short = new Intl.NumberFormat("pt-BR", { notation: "compact", minimumFractionDigits: 1, maximumFractionDigits: 2 });
 const decimal = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -27,7 +28,7 @@ function readCompany(asset, company) {
   };
 }
 
-function StockCashFlow({ investments }) {
+function StockCashFlow({ investments, priceTargets }) {
   const [company, setCompany] = useState(null);
   const [typed, setTyped] = useState({});
   const [typedGrowths, setTypedGrowths] = useState({});
@@ -63,7 +64,7 @@ function StockCashFlow({ investments }) {
   const lastYear = company?.years.at(-1).year ?? Number(getToday().slice(0, 4)) - 1;
   const [price, shares, lastProfit, discount, terminalGrowth] = [read("price"), read("shares"), read("profit"), read("discount"), terminalText].map(Number);
   const missing = [
-    !isFilled(read("profit")) && "lucro do último ano", !(shares > 0) && "quantidade de ações",
+    !isFilled(read("profit")) && `lucro base para ${lastYear + 1}`, !(shares > 0) && "quantidade de ações",
     !isFilled(growthText) && "crescimento esperado", !(discount > 0) && "taxa de desconto",
   ].filter(Boolean);
   const problem = missing.length > 0 ? `Busque uma ação ou preencha: ${missing.join(", ")}.`
@@ -74,10 +75,11 @@ function StockCashFlow({ investments }) {
   const totalShares = shares + (company?.treasuryShares ?? 0);
   const history = company?.years.slice(-count) ?? [];
 
-  const field = (key, label, props) => (
+  const field = (key, label, { hint, ...props }) => (
     <label className="form-field" htmlFor={`cashflow-${key}`}>
       {label}
       <NumberInput id={`cashflow-${key}`} onChange={change(key)} value={read(key) ?? ""} {...props} />
+      {hint && <small>{hint}</small>}
     </label>
   );
 
@@ -112,6 +114,7 @@ function StockCashFlow({ investments }) {
                 </dl>
               </>
             ) : <p>{problem}</p>}
+            {result && <SaveTarget key={company?.ticker} options={[{ price: result.price, source: "cashflow" }]} priceTargets={priceTargets} ticker={company?.ticker} />}
           </section>
 
           <section className="panel">
@@ -123,7 +126,7 @@ function StockCashFlow({ investments }) {
               {field("discount", "Taxa de desconto", { suffix: "%" })}
               {field("terminal", `Crescimento depois de ${lastYear + count}`, { suffix: "%", value: terminalText })}
               {field("price", "Preço atual", { prefix: "R$" })}
-              {field("profit", `Lucro de ${lastYear}`, { prefix: "R$", decimals: 0, allowNegative: true })}
+              {field("profit", `Lucro base para ${lastYear + 1}`, { prefix: "R$", decimals: 0, allowNegative: true, hint: `Lucro fechado de ${lastYear}. A projeção começa em ${lastYear + 1}.` })}
               {field("shares", "Ações fora da tesouraria", { decimals: 0 })}
               <p className="tool-message">O crescimento vem de ROE × (1 − payout): é o que a empresa cresce com o lucro que não distribui. A taxa de desconto é o retorno que você exige por ano.</p>
             </div>

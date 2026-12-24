@@ -66,7 +66,7 @@ Em Patrimônio, informe saldos totais de fim do dia (incluindo o caixa) e regist
 
 Em Rentabilidade, o retorno encadeado assume fluxos no fechamento: para cada intervalo, divide-se o saldo final menos o fluxo líquido daquele dia pelo saldo inicial. Os fatores são multiplicados. Se faltar saldo na data de algum fluxo ou nos limites do período, o retorno daquele período fica indisponível. Proventos mantidos no caixa já estão no saldo; não os registre como aporte.
 
-O comparativo mensal consulta a Edge Function `benchmark-data` sob demanda; publique-a no mesmo projeto Supabase do app. As metas e premissas de projeção ficam neste navegador, separadas por usuário.
+O comparativo mensal consulta a Edge Function `benchmark-data` sob demanda; publique-a no mesmo projeto Supabase do app. As metas e premissas de projeção ficam neste navegador, separadas por usuário. Os preços-alvo, digitados ou salvos pelas Ferramentas, ficam no perfil do usuário no Supabase (`user_metadata.price_targets`) e aparecem em qualquer aparelho.
 
 ## Próximos passos
 

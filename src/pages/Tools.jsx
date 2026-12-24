@@ -3,10 +3,12 @@ import AssetLookup from "../components/AssetLookup";
 import FundFairPrice from "../components/FundFairPrice";
 import GrowthChart from "../components/GrowthChart";
 import NumberInput from "../components/NumberInput";
+import SaveTarget from "../components/SaveTarget";
 import StockCashFlow from "../components/StockCashFlow";
 import { sumYearlyDividends } from "../lib/calculators";
-import { getToday, monthlySeries, roundMoney, shiftMonth } from "../lib/finance";
+import { formatDate, formatMoney, getToday, monthlySeries, roundMoney, shiftMonth } from "../lib/finance";
 import { allTools, getHint, getInitial, runTool, toolGroups } from "../lib/tools";
+import { targetSources } from "../lib/priceTargets";
 import { fetchAsset } from "../lib/useMarketData";
 import { shiftYear } from "../lib/valuation";
 
@@ -22,7 +24,7 @@ async function findAsset(ticker, type, onFound) {
   const today = getToday();
   const asset = await fetchAsset(ticker, type, shiftYear(today, -1));
   const dividends = sumYearlyDividends(asset.dividends, today);
-  onFound({ price: String(roundMoney(asset.price)), dividends: dividends > 0 ? String(dividends) : "" });
+  onFound({ ticker, price: String(roundMoney(asset.price)), dividends: dividends > 0 ? String(dividends) : "" });
   return dividends > 0 ? `Preço e proventos de ${ticker} preenchidos.` : `Preço de ${ticker} preenchido. Não encontrei proventos nos últimos 12 meses.`;
 }
 
@@ -40,7 +42,29 @@ function ToolHeader({ onBack, tool }) {
   );
 }
 
-function ToolResult({ result }) {
+/** Tudo o que já foi salvo, inclusive de ativos que não estão na carteira. */
+function SavedTargets({ priceTargets }) {
+  const [message, setMessage] = useState("");
+  const saved = Object.entries(priceTargets.items).sort(([first], [second]) => first.localeCompare(second));
+  if (saved.length === 0 && !message) return null;
+  return (
+    <section className="tool-group">
+      <h2>Preços salvos</h2>
+      <ul className="panel saved-targets">
+        {saved.map(([ticker, item]) => (
+          <li key={ticker}>
+            <div><strong>{ticker}</strong><small>{targetSources[item.source]}{item.date && ` · ${formatDate(item.date)}`}</small></div>
+            <strong>{formatMoney(item.price)}</strong>
+            <button aria-label={`Remover preço de ${ticker}`} className="text-button" onClick={async () => setMessage((await priceTargets.save(ticker, null)) ?? `Preço de ${ticker} removido.`)} type="button">Remover</button>
+          </li>
+        ))}
+        {message && <li role="status">{message}</li>}
+      </ul>
+    </section>
+  );
+}
+
+function ToolResult({ priceTargets, result, ticker }) {
   if (result.error || result.missing) {
     return (
       <section aria-live="polite" className="panel tool-result">
@@ -62,13 +86,14 @@ function ToolResult({ result }) {
           </div>
         ))}
       </dl>
+      {result.targets && <SaveTarget key={ticker} options={result.targets} priceTargets={priceTargets} ticker={ticker} />}
       {result.years && <GrowthChart years={result.years} />}
       {result.note && <p>{result.note}</p>}
     </section>
   );
 }
 
-function Tools({ investments, onGetMarketIndicators, transactions }) {
+function Tools({ investments, onGetMarketIndicators, priceTargets, transactions }) {
   const [openKey, setOpenKey] = useState(null);
   const [answers, setAnswers] = useState({});
   const [cdi, setCdi] = useState(null);
@@ -115,6 +140,7 @@ function Tools({ investments, onGetMarketIndicators, transactions }) {
             </div>
           </section>
         ))}
+        <SavedTargets priceTargets={priceTargets} />
       </section>
     );
   }
@@ -124,7 +150,7 @@ function Tools({ investments, onGetMarketIndicators, transactions }) {
     return (
       <section>
         <ToolHeader onBack={() => openTool(null)} tool={tool} />
-        <CustomTool investments={investments} />
+        <CustomTool investments={investments} priceTargets={priceTargets} />
       </section>
     );
   }
@@ -134,12 +160,15 @@ function Tools({ investments, onGetMarketIndicators, transactions }) {
   const values = Object.fromEntries(tool.fields.map((field) => [field.key, typed[field.key] ?? getInitial(field, context)]));
   const change = (changes) => setAnswers((current) => ({ ...current, [tool.key]: { ...current[tool.key], ...changes } }));
 
+  // O lucro e o patrimônio digitados para outro ativo não servem para o novo.
+  const fillAsset = (found) => change(found.ticker === typed.ticker ? found : { earnings: "", bookValue: "", ...found });
+
   return (
     <section>
       <ToolHeader onBack={() => openTool(null)} tool={tool} />
       <div className="tool-layout">
         <section aria-label="Dados da conta" className="panel tool-fields">
-          {tool.assetType && <AssetLookup investments={investments} key={tool.key} onSearch={(ticker) => findAsset(ticker, tool.assetType, change)} type={tool.assetType} />}
+          {tool.assetType && <AssetLookup investments={investments} key={tool.key} onSearch={(ticker) => findAsset(ticker, tool.assetType, fillAsset)} type={tool.assetType} />}
           {tool.fields.map((field) => {
             const id = `tool-${tool.key}-${field.key}`;
             const hint = getHint(field, context);
@@ -159,7 +188,7 @@ function Tools({ investments, onGetMarketIndicators, transactions }) {
           })}
           {tool.help && <p className="tool-message">{tool.help}</p>}
         </section>
-        <ToolResult result={runTool(tool, values)} />
+        <ToolResult priceTargets={priceTargets} result={runTool(tool, values)} ticker={typed.ticker} />
       </div>
     </section>
   );

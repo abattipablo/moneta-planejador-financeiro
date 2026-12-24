@@ -13,6 +13,7 @@ import Recurring from "./pages/Recurring";
 import Tools from "./pages/Tools";
 import Transactions from "./pages/Transactions";
 import { planB3Import } from "./lib/b3Import";
+import { usePriceTargets } from "./lib/usePriceTargets";
 import { bankInvestmentsKey, readBankInvestments } from "./lib/bankInvestments";
 import { getOpeningBalance, planBankImport, readBankFeed } from "./lib/bankImport";
 import { CARD_TYPE, allCategories, baseCategories, getToday, merchantKey } from "./lib/finance";
@@ -186,6 +187,7 @@ function App() {
   const isSyncingRef = useRef(false);
   const autoSyncUserRef = useRef(null);
   const userId = session?.user.id;
+  const priceTargets = usePriceTargets(session?.user);
   const [dataError, setDataError] = useState("");
   const [theme, setTheme] = useState(() => {
     const savedTheme = localStorage.getItem("moneta-theme");
@@ -1352,6 +1354,7 @@ function App() {
           <Tools
             investments={investments}
             onGetMarketIndicators={handleGetMarketIndicators}
+            priceTargets={priceTargets}
             transactions={transactions}
           />
         )}
@@ -1374,6 +1377,7 @@ function App() {
             onGetMarketIndicators={handleGetMarketIndicators}
             onSaveFixedIncome={handleSaveFixedIncome}
             onUpdateOperation={handleUpdateInvestmentOperation}
+            priceTargets={priceTargets}
             userId={session.user.id}
           />
         )}

@@ -51,7 +51,7 @@ export const toolGroups = [
         compute({ price, dividends, wanted, bookValue }) {
           const fair = getYieldPrice(dividends, wanted);
           return {
-            label: "Preço teto pelo rendimento", value: formatMoney(fair),
+            label: "Preço teto pelo rendimento", value: formatMoney(fair), targets: [{ price: fair, source: "yield" }],
             rows: [
               ...compareToPrice(fair, price),
               ...(price ? [{ label: "Rendimento no preço atual", value: `${percent(dividends / price * 100)} ao ano` }] : []),
@@ -83,6 +83,7 @@ export const toolGroups = [
           const [main, other] = graham !== null ? [["Graham", graham], ["Bazin", bazin]] : [["Bazin", bazin], ["Graham", null]];
           return {
             label: `Preço justo por ${main[0]}`, value: formatMoney(main[1]),
+            targets: [{ price: graham, source: "graham" }, { price: bazin, source: "bazin" }].filter((item) => item.price !== null),
             rows: [
               ...compareToPrice(main[1], price),
               ...(other[1] !== null ? [{ label: `Preço teto por ${other[0]}`, value: formatMoney(other[1]) }] : []),

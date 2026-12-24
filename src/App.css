@@ -470,3 +470,19 @@ p { text-wrap: pretty; }
 @media(max-width:1050px){.tool-layout.is-wide { grid-template-columns: minmax(0,1fr); }}
 @media(max-width:460px){.cashflow-table { font-size: 13px; }.cashflow-table .number-field { width: 80px; }.cashflow-table :is(th,td) { padding-inline: 3px; }}
 .tool-fields .is-full { grid-column: 1 / -1; }
+
+/* Preços salvos pelas calculadoras. */
+.save-target { display: grid; gap: 8px; margin: 16px 0 0; }
+.save-target .primary-button { width: 100%; white-space: normal; }
+.save-target small { color: var(--muted); font-size: 12px; line-height: 1.5; }
+.save-target small.expense-text { color: var(--negative); }
+.saved-targets { margin: 0; padding-block: 6px; list-style: none; }
+.saved-targets li { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.saved-targets li:first-child { border-top: 0; }
+.saved-targets li > div { display: grid; min-width: 0; flex: 1; gap: 3px; }
+.saved-targets li > strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.saved-targets small { color: var(--muted); font-size: 12px; }
+.saved-targets .text-button { min-height: 0; padding: 0; }
+.investment-card-footer>div button { white-space: nowrap; }
+@media(max-width:400px){.investment-card-footer>div button { padding-inline: 4px; }}
+.investment-card .portfolio-record-form { align-items: end; }
