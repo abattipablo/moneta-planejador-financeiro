@@ -5,12 +5,11 @@ import GrowthChart from "../components/GrowthChart";
 import NumberInput from "../components/NumberInput";
 import SaveTarget from "../components/SaveTarget";
 import StockCashFlow from "../components/StockCashFlow";
+import { describeSource, loadAsset } from "../lib/assetSnapshots";
 import { sumYearlyDividends } from "../lib/calculators";
 import { formatDate, formatMoney, getToday, monthlySeries, roundMoney, shiftMonth } from "../lib/finance";
 import { allTools, getHint, getInitial, runTool, toolGroups } from "../lib/tools";
 import { targetSources } from "../lib/priceTargets";
-import { fetchAsset } from "../lib/useMarketData";
-import { shiftYear } from "../lib/valuation";
 
 /** Média de gastos dos três últimos meses fechados que tiveram algum gasto. */
 function getMonthlyExpense(transactions) {
@@ -20,12 +19,12 @@ function getMonthlyExpense(transactions) {
 }
 
 /** Preço e proventos de um código, para não precisar digitar. */
-async function findAsset(ticker, type, onFound) {
-  const today = getToday();
-  const asset = await fetchAsset(ticker, type, shiftYear(today, -1));
-  const dividends = sumYearlyDividends(asset.dividends, today);
+async function findAsset(ticker, type, force, onFound) {
+  const found = await loadAsset(ticker, type, { force });
+  const { asset } = found;
+  const dividends = sumYearlyDividends(asset.dividends, getToday());
   onFound({ ticker, price: String(roundMoney(asset.price)), dividends: dividends > 0 ? String(dividends) : "" });
-  return dividends > 0 ? `Preço e proventos de ${ticker} preenchidos.` : `Preço de ${ticker} preenchido. Não encontrei proventos nos últimos 12 meses.`;
+  return dividends > 0 ? describeSource(found) : `Preço de ${ticker} preenchido. Não encontrei proventos nos últimos 12 meses.`;
 }
 
 const customTools = { cashflow: StockCashFlow, gordon: FundFairPrice };
@@ -168,7 +167,7 @@ function Tools({ investments, onGetMarketIndicators, priceTargets, transactions 
       <ToolHeader onBack={() => openTool(null)} tool={tool} />
       <div className="tool-layout">
         <section aria-label="Dados da conta" className="panel tool-fields">
-          {tool.assetType && <AssetLookup investments={investments} key={tool.key} onSearch={(ticker) => findAsset(ticker, tool.assetType, fillAsset)} type={tool.assetType} />}
+          {tool.assetType && <AssetLookup investments={investments} key={tool.key} onSearch={(ticker, force) => findAsset(ticker, tool.assetType, force, fillAsset)} type={tool.assetType} />}
           {tool.fields.map((field) => {
             const id = `tool-${tool.key}-${field.key}`;
             const hint = getHint(field, context);

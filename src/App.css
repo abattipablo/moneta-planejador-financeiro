@@ -486,3 +486,5 @@ p { text-wrap: pretty; }
 .investment-card-footer>div button { white-space: nowrap; }
 @media(max-width:400px){.investment-card-footer>div button { padding-inline: 4px; }}
 .investment-card .portfolio-record-form { align-items: end; }
+.company-source { margin: 0 0 14px; }
+.tool-lookup .text-button { justify-self: start; min-height: 0; padding: 0; font-size: 13px; }

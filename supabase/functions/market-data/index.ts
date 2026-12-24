@@ -105,7 +105,9 @@ Deno.serve(async (request) => {
     if (body.action === "assets") {
       const assets = readAssets(body.assets);
       if (assets.length === 0) return jsonResponse({ error: "Informe ao menos um ativo válido." }, 400);
-      return jsonResponse(await getAssets(fetch, Deno.env.get("BRAPI_TOKEN"), assets, readStart(body.startDate)));
+      // A brapi tem cota mensal e só acrescenta a data de pagamento, então é usada apenas a pedido.
+      const token = body.payDates === true ? Deno.env.get("BRAPI_TOKEN") : undefined;
+      return jsonResponse(await getAssets(fetch, token, assets, readStart(body.startDate)));
     }
 
     if (body.action === "fundamentals") {

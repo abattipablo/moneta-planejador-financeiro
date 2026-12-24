@@ -148,10 +148,38 @@ export async function getAssets(http: Http, token: string | undefined, assets: A
 // Quantas ações formam cada unit. As contas da empresa vêm por ação e o preço, por unit.
 const sharesPerUnit: Record<string, number> = { ALUP11: 3, BPAC11: 3, ENGI11: 5, KLBN11: 5, SANB11: 2, SAPR11: 5, TAEE11: 3 };
 
+type Balance = { date: string; equity: number; profit: number; quarterProfit: number };
+
+/** Último balanço em reais no Fundamentus. Nulo quando o site não responde ou não traz os números. */
+async function getLatestBalance(http: Http, ticker: string): Promise<Balance | null> {
+  try {
+    const response = await http(`https://www.fundamentus.com.br/detalhes.php?papel=${ticker}`, {
+      headers: { "User-Agent": "Mozilla/5.0 Moneta/1.0" }, signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) return null;
+    const page = new TextDecoder("latin1").decode(await response.arrayBuffer());
+    const cells = [...page.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((match) => match[1].replace(/<[^>]*>/g, "").trim().replace(/^\?/, ""));
+    const read = (label: string) => cells.flatMap((cell, index) => cell === label ? [cells[index + 1] ?? ""] : []);
+    const toNumber = (text = "") => /^-?[\d.]+(,\d+)?$/.test(text) ? Number(text.replaceAll(".", "").replace(",", ".")) : NaN;
+    const date = (read("Últ balanço processado")[0] ?? "").split("/").reverse().join("-");
+    const [profit, quarterProfit] = read("Lucro Líquido").map(toNumber);
+    const equity = toNumber(read("Patrim. Líq")[0]);
+    return datePattern.test(date) && [profit, quarterProfit, equity].every(Number.isFinite) ? { date, equity, profit, quarterProfit } : null;
+  } catch {
+    return null;
+  }
+}
+
+const shiftQuarter = (date: string, quarters: number) => {
+  const [year, month] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month + quarters * 3, 0)).toISOString().slice(0, 10);
+};
+
 /** Lucro por ano, patrimônio e quantidade de ações, em reais. */
 export async function getFundamentals(http: Http, ticker: string) {
+  // O lucro "CommonStockholders" deixa de fora a parte das ações preferenciais, então não serve aqui.
   const types = [
-    "annualNetIncomeCommonStockholders", "annualOrdinarySharesNumber", "trailingNetIncomeCommonStockholders",
+    "annualNetIncome", "annualOrdinarySharesNumber", "trailingNetIncome", "quarterlyNetIncome",
     "quarterlyStockholdersEquity", "quarterlyOrdinarySharesNumber", "quarterlyTreasurySharesNumber",
   ];
   const now = Math.floor(Date.now() / 1000);
@@ -161,8 +189,9 @@ export async function getFundamentals(http: Http, ticker: string) {
   url.searchParams.set("period1", String(now - 7 * 365 * 86400));
   url.searchParams.set("period2", String(now));
   const found: Record<string, { date: string; value: number; currency: string }[]> = {};
+  const [data, balance] = await Promise.all([getJson(http, url), getLatestBalance(http, ticker)]);
   // deno-lint-ignore no-explicit-any
-  for (const item of ((await getJson(http, url)).timeseries?.result ?? []) as any[]) {
+  for (const item of (data.timeseries?.result ?? []) as any[]) {
     const type = item.meta?.type?.[0];
     // deno-lint-ignore no-explicit-any
     found[type] = (item[type] ?? []).filter((row: any) => typeof row?.reportedValue?.raw === "number")
@@ -170,7 +199,7 @@ export async function getFundamentals(http: Http, ticker: string) {
       .map((row: any) => ({ date: row.asOfDate, value: row.reportedValue.raw, currency: row.currencyCode ?? "BRL" }))
       .sort((first: { date: string }, second: { date: string }) => first.date.localeCompare(second.date));
   }
-  const profits = found.annualNetIncomeCommonStockholders ?? [];
+  const profits = found.annualNetIncome ?? [];
   if (profits.length === 0) throw new Error("Não encontrei os lucros dessa empresa.");
 
   // Algumas empresas, como Petrobras e Vale, publicam em dólar.
@@ -186,14 +215,29 @@ export async function getFundamentals(http: Http, ticker: string) {
   const last = (type: string) => found[type]?.at(-1)?.value ?? null;
   const toUnits = (shares: number | null) => shares === null || hasUnknownUnit ? null : shares / unit;
   const toReais = (value: number | null) => value === null ? null : value * rate;
+  const trailing = found.trailingNetIncome?.at(-1);
+  let trailingProfit = toReais(trailing?.value ?? null);
+  let equity = toReais(last("quarterlyStockholdersEquity"));
+  let equityDate = found.quarterlyStockholdersEquity?.at(-1)?.date ?? null;
+  let source = "Yahoo Finance";
+  // O Yahoo às vezes atrasa um trimestre e, para quem publica em dólar, exigiria converter pelo câmbio de hoje.
+  if (balance && (currency !== "BRL" || !equityDate || balance.date > equityDate)) {
+    const yearAgo = found.quarterlyNetIncome?.find((row) => row.date === shiftQuarter(balance.date, -4));
+    const canRoll = currency === "BRL" && yearAgo && trailing?.date === shiftQuarter(balance.date, -1);
+    // Trocar só o trimestre que falta é mais fiel do que o total de 12 meses do Fundamentus, que às vezes mistura critérios.
+    if (canRoll) trailingProfit = trailing.value - yearAgo.value + balance.quarterProfit;
+    else if (currency !== "BRL" || trailing?.date !== balance.date) trailingProfit = balance.profit;
+    equity = balance.equity;
+    equityDate = balance.date;
+    source = "Yahoo Finance e Fundamentus";
+  }
   const sharesByYear = new Map((found.annualOrdinarySharesNumber ?? []).map((row) => [row.date.slice(0, 4), row.value]));
   return {
     ticker, currency, unit, hasUnknownUnit,
     years: profits.map((row) => ({
       year: Number(row.date.slice(0, 4)), profit: row.value * rate, shares: toUnits(sharesByYear.get(row.date.slice(0, 4)) ?? null),
     })),
-    trailingProfit: toReais(last("trailingNetIncomeCommonStockholders")),
-    equity: toReais(last("quarterlyStockholdersEquity")),
+    trailingProfit, equity, equityDate, source,
     shares: toUnits(last("quarterlyOrdinarySharesNumber")),
     treasuryShares: toUnits(last("quarterlyTreasurySharesNumber")),
   };

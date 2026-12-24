@@ -58,6 +58,10 @@ As funções que consultam cotações, indicadores e dividendos estão em `supab
 1. Execute `supabase/migrations/20261223210000_allow_any_asset.sql` no SQL Editor (libera criptomoedas e o percentual do CDI).
 2. Publique a função: `npx supabase functions deploy market-data --use-api --project-ref SEU_PROJETO`.
 
+3. Execute `supabase/migrations/20261224120000_create_asset_snapshots.sql` (guarda as buscas das Ferramentas; sem ela, a cópia fica só no navegador).
+
+Nas Ferramentas, a busca salva é reaproveitada por até 1 dia se o preço não mudou mais de 5%. A brapi tem cota mensal: ela só é consultada uma vez por dia, pelas datas de pagamento da carteira, e quando o Yahoo não conhece um código.
+
 O app consulta o mercado ao abrir, no máximo a cada seis horas. Fontes: Yahoo Finance (preços e proventos), brapi (data de pagamento, se o plano liberar), Binance (cripto), Tesouro Transparente e Banco Central. Os proventos usam a quantidade na data-com e são calculados na tela, sem gravar nada; os confirmados pelo banco substituem o cálculo. A rentabilidade usa Dietz modificado por mês, encadeado.
 
 Para habilitar os registros de Proventos e Patrimônio, aplique a migração `supabase/migrations/20261113024112_create_portfolio_history.sql` ao projeto Supabase do app. As tabelas do histórico são separadas das estimativas importadas e usam políticas de acesso por usuário.

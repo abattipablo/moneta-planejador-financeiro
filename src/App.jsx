@@ -934,19 +934,18 @@ function App() {
   async function handleFindAsset(ticker, type) {
     let quote = null;
     let failure = null;
-    if (type !== "Criptomoedas") {
-      const result = await fetchStockQuotes([ticker]);
-      failure = result.error;
-      quote = result.quotes[0] ?? null;
+    try {
+      const data = await callMarketData({ action: "assets", assets: [{ ticker, type }], startDate: getToday() });
+      const asset = data.assets.find((item) => item.price > 0);
+      if (asset) quote = { ticker, name: asset.name ?? ticker, price: asset.price };
+    } catch (error) {
+      failure = error.message;
     }
-    if (!quote) {
-      try {
-        const data = await callMarketData({ action: "assets", assets: [{ ticker, type }], startDate: getToday() });
-        const asset = data.assets.find((item) => item.price > 0);
-        if (asset) quote = { ticker, name: asset.name ?? ticker, price: asset.price };
-      } catch (error) {
-        failure ??= error.message;
-      }
+    // A brapi tem cota mensal, por isso só entra quando a fonte principal não conhece o código.
+    if (!quote && type !== "Criptomoedas") {
+      const result = await fetchStockQuotes([ticker]);
+      failure ??= result.error;
+      quote = result.quotes[0] ?? null;
     }
     if (!quote) return { error: failure ?? "Não encontrei esse código. Confira se ele e o tipo estão certos.", quote: null };
     setInvestmentQuotes((current) => ({ ...current, [quote.ticker]: { ...quote, updatedAt: new Date().toISOString() } }));

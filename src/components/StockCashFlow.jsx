@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { formatMoney, getToday } from "../lib/finance";
-import { callMarketData, fetchAsset } from "../lib/useMarketData";
-import { discountProfits, getAveragePayout, getExpectedGrowth, getGrowthPath, getTerminalGrowth } from "../lib/valuation";
+import { describeSource, loadAsset } from "../lib/assetSnapshots";
+import { discountProfits, getAveragePayout, getExpectedBalance, getExpectedGrowth, getGrowthPath, getTerminalGrowth, getYearlyPayouts } from "../lib/valuation";
 import AssetLookup from "./AssetLookup";
 import NumberInput from "./NumberInput";
 import SaveTarget from "./SaveTarget";
@@ -20,6 +20,8 @@ function readCompany(asset, company) {
   return {
     ticker: asset.ticker, name: asset.name, years: company.years, currency: company.currency, unit: company.unit,
     treasuryShares: company.treasuryShares, trailingProfit: company.trailingProfit,
+    recentProfit: profit, equity: company.equity, equityDate: company.equityDate, source: company.source,
+    payouts: getYearlyPayouts(company.years.slice(-5), asset.dividends),
     fields: {
       price: toText(asset.price), shares: toText(company.shares, 0), profit: toText(last.profit, 0),
       payout: toText(getAveragePayout(company.years, asset.dividends)),
@@ -34,17 +36,14 @@ function StockCashFlow({ investments, priceTargets }) {
   const [typedGrowths, setTypedGrowths] = useState({});
   const [count, setCount] = useState(5);
 
-  async function handleSearch(ticker) {
-    const today = getToday();
-    const [asset, data] = await Promise.all([
-      fetchAsset(ticker, "Ações", `${Number(today.slice(0, 4)) - 4}-01-01`),
-      callMarketData({ action: "fundamentals", ticker }),
-    ]);
-    setCompany(readCompany(asset, data));
+  async function handleSearch(ticker, force) {
+    const found = await loadAsset(ticker, "Ações", { force, withCompany: true });
+    const data = found.company;
+    setCompany(readCompany(found.asset, data));
     setTyped((current) => (current.discount === undefined ? {} : { discount: current.discount }));
     setTypedGrowths({});
     if (data.hasUnknownUnit) return `${ticker} encontrada. Informe a quantidade de ações: este código pode juntar mais de uma.`;
-    return `Dados de ${ticker} preenchidos. Você pode mudar qualquer premissa.`;
+    return describeSource(found);
   }
 
   const defaults = { price: "", shares: "", profit: "", payout: "", roe: "", discount: "13.5", ...company?.fields };
@@ -97,6 +96,21 @@ function StockCashFlow({ investments, priceTargets }) {
           <article><span>Payout médio</span><strong>{isFilled(read("payout")) ? percent(Number(read("payout"))) : "—"}</strong></article>
           <article><span>ROE</span><strong>{isFilled(read("roe")) ? percent(Number(read("roe"))) : "—"}</strong></article>
         </section>
+      )}
+
+      {company && (
+        <details className="panel tool-steps company-source">
+          <summary>De onde vêm o ROE e o payout de {company.ticker}</summary>
+          <ol>
+            <li>{company.equity > 0
+              ? <>ROE: lucro {company.trailingProfit === null ? "do último ano" : "dos últimos 12 meses"} ({shortMoney(company.recentProfit)}) ÷ patrimônio{company.equityDate && ` de ${company.equityDate.slice(5, 7)}/${company.equityDate.slice(0, 4)}`} ({shortMoney(company.equity)}) = {percent(company.recentProfit / company.equity * 100)}.</>
+              : "ROE: não calculado, porque não encontrei um patrimônio positivo."}</li>
+            <li>Payout: parte do lucro paga em proventos. {company.payouts.map((item) => `${item.year}: ${item.payout === null ? "sem dado" : percent(item.payout)}`).join(" · ")}. {isFilled(company.fields.payout) && `Média: ${percent(Number(company.fields.payout))}.`}</li>
+            {company.payouts.some((item) => item.payout > 100) && <li>Ano acima de 100% teve pagamento extraordinário, com lucro de anos anteriores. Na média ele conta como 100%, para não distorcer a projeção.</li>}
+            {company.equityDate && company.equityDate < getExpectedBalance(getToday()) && <li className="expense-text">Já deve existir um balanço mais novo que este. Confira o ROE em outro site e, se precisar, mude nas premissas.</li>}
+            <li>Fonte: {company.source ?? "Yahoo Finance"}, com os balanços publicados pela empresa. Outros sites podem ter pequenas diferenças de critério.</li>
+          </ol>
+        </details>
       )}
 
       <div className="tool-layout is-wide">

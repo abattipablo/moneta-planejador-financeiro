@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatDate, formatMoney, getToday } from "../lib/finance";
-import { callMarketData, fetchAsset } from "../lib/useMarketData";
+import { describeSource, loadAsset } from "../lib/assetSnapshots";
+import { callMarketData } from "../lib/useMarketData";
 import { compoundSince, getGordonPrice, getNetRate, listReferences, shiftYear, summarizeIncome } from "../lib/valuation";
 import AssetLookup from "./AssetLookup";
 import NumberInput from "./NumberInput";
@@ -56,13 +57,14 @@ function FundFairPrice({ investments, priceTargets }) {
     };
   }, []);
 
-  async function handleSearch(ticker) {
-    const asset = await fetchAsset(ticker, "Fundos imobiliários", shiftYear(getToday(), -1));
+  async function handleSearch(ticker, force) {
+    const found = await loadAsset(ticker, "Fundos imobiliários", { force });
+    const { asset } = found;
     const summary = summarizeIncome(asset.dividends, getToday());
     setFund({ ticker, summary });
     // Valores do fundo anterior não servem para este; as taxas escolhidas continuam.
     setTyped((current) => ({ ...current, price: String(Number(asset.price.toFixed(2))), base: summary ? "median" : "other", income: "", bookValue: "" }));
-    return summary ? `Preço e rendimentos de ${ticker} preenchidos.` : `Preço de ${ticker} preenchido. Não encontrei rendimentos nos últimos 12 meses, então informe o valor por mês.`;
+    return summary ? describeSource(found) : `Preço de ${ticker} preenchido. Não encontrei rendimentos nos últimos 12 meses, então informe o valor por mês.`;
   }
 
   const change = (key) => (value) => setTyped((current) => ({ ...current, [key]: value }));

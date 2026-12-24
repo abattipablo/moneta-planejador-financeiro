@@ -19,16 +19,18 @@ export function adjustForSplits(dividends = [], splits = []) {
   }));
 }
 
-/** Parte do lucro distribuída nos últimos anos fechados, em %. Nulo quando não dá para saber. */
-export function getAveragePayout(years, dividends, count = 3) {
-  let paid = 0;
-  let profit = 0;
-  for (const item of years.slice(-count)) {
-    if (!item.shares) return null;
-    paid += item.shares * dividends.filter((row) => row.comDate.startsWith(String(item.year))).reduce((total, row) => total + row.amount, 0);
-    profit += item.profit;
-  }
-  return profit > 0 ? clean(paid / profit * 100) : null;
+/** Parte do lucro distribuída em cada ano fechado, em %. Fica nula com prejuízo ou sem a quantidade de ações. */
+export function getYearlyPayouts(years, dividends) {
+  return years.map(({ year, profit, shares }) => {
+    const perShare = dividends.filter((row) => row.comDate.startsWith(String(year))).reduce((total, row) => total + row.amount, 0);
+    return { year, payout: shares && profit > 0 ? clean(perShare * shares / profit * 100) : null };
+  });
+}
+
+/** Média dos últimos anos. Cada ano conta no máximo 100%: acima disso, a empresa distribuiu lucro antigo. */
+export function getAveragePayout(years, dividends, count = 5) {
+  const values = getYearlyPayouts(years.slice(-count), dividends).flatMap(({ payout }) => (payout === null ? [] : [Math.min(payout, 100)]));
+  return values.length > 0 ? clean(values.reduce((total, value) => total + value, 0) / values.length) : null;
 }
 
 /** O que a empresa cresce só com o lucro que não distribui: ROE × (1 − payout). */
@@ -113,4 +115,14 @@ export function listReferences(titles = [], today) {
       years: (Date.parse(item.maturity) - Date.parse(today)) / (365.25 * 86400000),
     }))
     .sort((first, second) => Number(second.isReal) - Number(first.isReal) || first.years - second.years);
+}
+
+/** Data do balanço que já deveria estar publicado, pelos prazos da CVM. */
+export function getExpectedBalance(today) {
+  const year = Number(today.slice(0, 4));
+  const day = today.slice(5);
+  if (day > "11-15") return `${year}-09-30`;
+  if (day > "08-15") return `${year}-06-30`;
+  if (day > "05-15") return `${year}-03-31`;
+  return day > "03-31" ? `${year - 1}-12-31` : `${year - 1}-09-30`;
 }

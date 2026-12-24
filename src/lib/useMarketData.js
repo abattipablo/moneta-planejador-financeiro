@@ -5,6 +5,8 @@ import { adjustForSplits } from "./valuation";
 
 const maxAge = 6 * 60 * 60 * 1000;
 const batchSize = 10;
+// As datas de pagamento vêm da brapi, que tem cota mensal: uma consulta por dia basta.
+const payDatesAge = 24 * 60 * 60 * 1000;
 const noAssets = {};
 const outdatedMessage = "A função market-data publicada no Supabase é antiga. Publique de novo para trazer preços e proventos.";
 
@@ -63,6 +65,8 @@ async function fetchMarket(request, previous) {
   const assets = { ...previous?.assets };
   const missing = [];
   const problems = [];
+  const payDates = !(Date.now() - previous?.payDatesAt < payDatesAge && previous.startDate === request.startDate
+    && request.assets.every(({ ticker }) => previous.assets?.[ticker]));
   // Cada parte pode falhar sozinha: o que respondeu é aproveitado e o resto fica com o valor anterior.
   const attempt = async (task) => {
     try {
@@ -76,15 +80,22 @@ async function fetchMarket(request, previous) {
   await Promise.all([
     attempt(async () => {
       for (const batch of batches) {
-        const data = await callMarketData({ action: "assets", assets: batch, startDate: request.startDate });
-        for (const asset of data.assets) assets[asset.ticker] = asset.price === null ? { ...assets[asset.ticker], ...asset, months: assets[asset.ticker]?.months ?? {} } : asset;
+        const data = await callMarketData({ action: "assets", assets: batch, startDate: request.startDate, payDates });
+        for (const asset of data.assets) {
+          const old = assets[asset.ticker];
+          const next = asset.price === null ? { ...old, ...asset, months: old?.months ?? {} } : asset;
+          assets[asset.ticker] = !payDates && old?.dividends?.some((item) => item.payDate) ? { ...next, dividends: old.dividends } : next;
+        }
         missing.push(...data.errors);
       }
     }),
     request.bonds.length > 0 && attempt(async () => { treasury = (await callMarketData({ action: "treasury", bonds: request.bonds })).prices; }),
     request.ratesStart && attempt(async () => { rates = await callMarketData({ action: "rates", startDate: request.ratesStart }); }),
   ]);
-  return { assets, treasury, rates, missing, error: problems[0] ?? null };
+  return {
+    assets, treasury, rates, missing, error: problems[0] ?? null, startDate: request.startDate,
+    payDatesAt: payDates && problems.length === 0 ? Date.now() : previous?.payDatesAt ?? 0,
+  };
 }
 
 /** Mantém preços, histórico e proventos em dia, consultando no máximo a cada seis horas. */

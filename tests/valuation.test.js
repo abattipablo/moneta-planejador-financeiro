@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  adjustForSplits, compoundSince, discountProfits, getAveragePayout, getExpectedGrowth, getGordonPrice, getGrowthPath,
-  getNetRate, getTerminalGrowth, listReferences, shiftYear, summarizeIncome,
+  adjustForSplits, compoundSince, discountProfits, getAveragePayout, getExpectedBalance, getExpectedGrowth, getGordonPrice, getGrowthPath,
+  getNetRate, getTerminalGrowth, getYearlyPayouts, listReferences, shiftYear, summarizeIncome,
 } from "../src/lib/valuation.js";
 import { getFundamentals } from "../supabase/functions/market-data/sources.ts";
 
@@ -34,7 +34,11 @@ test("payout usa proventos ajustados por desdobramento", () => {
   const dividends = adjustForSplits([{ comDate: "2024-05-10", amount: 2 }, { comDate: "2025-05-10", amount: 1 }], [{ date: "2025-01-10", factor: 2 }]);
   assert.deepEqual(dividends.map((item) => item.amount), [1, 1]);
   const years = [{ year: 2024, profit: 200, shares: 100 }, { year: 2025, profit: 300, shares: 100 }];
-  assert.equal(getAveragePayout(years, dividends), 40);
+  assert.equal(getAveragePayout(years, dividends), 41.66);
+  // Um ano com pagamento extraordinário conta no máximo 100%, e ano com prejuízo fica de fora.
+  const unusual = [{ year: 2023, profit: -10, shares: 100 }, { year: 2024, profit: 50, shares: 100 }, { year: 2025, profit: 200, shares: 100 }];
+  assert.deepEqual(getYearlyPayouts(unusual, dividends).map((item) => item.payout), [null, 200, 50]);
+  assert.equal(getAveragePayout(unusual, dividends), 75);
   assert.equal(getAveragePayout([{ year: 2025, profit: 300, shares: null }], dividends), null);
   assert.equal(getAveragePayout([{ year: 2025, profit: -5, shares: 1 }], dividends), null);
 });
@@ -64,14 +68,37 @@ test("rendimentos do fundo, taxas acumuladas e títulos de comparação", () => 
 test("lucros em dólar viram reais e units juntam as ações", async () => {
   const row = (asOfDate, raw, currencyCode = "USD") => ({ asOfDate, currencyCode, reportedValue: { raw } });
   const series = {
-    annualNetIncomeCommonStockholders: [row("2025-12-31", 200), null, row("2024-12-31", 100)], annualOrdinarySharesNumber: [row("2025-12-31", 30)],
-    trailingNetIncomeCommonStockholders: [row("2026-09-30", 220)], quarterlyStockholdersEquity: [row("2026-09-30", 1000)], quarterlyOrdinarySharesNumber: [row("2026-09-30", 60)],
+    annualNetIncome: [row("2025-12-31", 200), null, row("2024-12-31", 100)], annualOrdinarySharesNumber: [row("2025-12-31", 30)],
+    trailingNetIncome: [row("2026-09-30", 220)], quarterlyStockholdersEquity: [row("2026-09-30", 1000)], quarterlyOrdinarySharesNumber: [row("2026-09-30", 60)],
   };
-  const http = async (url) => Response.json(url.includes("USDBRL=X") ? { chart: { result: [{ meta: { regularMarketPrice: 5 } }] } }
+  const http = async (url) => url.includes("fundamentus") ? new Response("", { status: 503 }) : Response.json(url.includes("USDBRL=X") ? { chart: { result: [{ meta: { regularMarketPrice: 5 } }] } }
     : { timeseries: { result: Object.entries(series).map(([type, rows]) => ({ meta: { type: [type] }, [type]: rows })) } });
   const company = await getFundamentals(http, "TAEE11");
   assert.deepEqual(company.years, [{ year: 2024, profit: 500, shares: null }, { year: 2025, profit: 1000, shares: 10 }]);
   assert.deepEqual([company.shares, company.equity, company.trailingProfit, company.treasuryShares, company.unit], [20, 5000, 1100, null, 3]);
   assert.deepEqual([(await getFundamentals(http, "XXXX11")).shares, (await getFundamentals(http, "PETR4")).shares], [null, 60]);
   await assert.rejects(getFundamentals(async () => Response.json({ timeseries: { result: [] } }), "NADA3"), /lucros/);
+});
+
+test("trimestre que o Yahoo não tem vem do Fundamentus", async () => {
+  const row = (asOfDate, raw, currencyCode) => ({ asOfDate, currencyCode, reportedValue: { raw } });
+  const page = (date, profit) => new Response(Uint8Array.from(`<td><span>?</span><span>Últ balanço processado</span></td><td>${date}</td><td>Patrim. Líq</td><td>2.000</td><td>Lucro Líquido</td><td>${profit}</td><td>Lucro Líquido</td><td>-30</td>`, (letter) => letter.charCodeAt(0)));
+  const run = (html, currency = "BRL", quarters = [row("2025-09-30", 50, currency)]) => getFundamentals(async (url) => {
+    if (url.includes("fundamentus")) return html;
+    if (url.includes("BRL=X")) return Response.json({ chart: { result: [{ meta: { regularMarketPrice: 5 } }] } });
+    const series = {
+      annualNetIncome: [row("2025-12-31", 300, currency)], trailingNetIncome: [row("2026-06-30", 320, currency)],
+      quarterlyNetIncome: quarters, quarterlyStockholdersEquity: [row("2026-06-30", 1900, currency)],
+    };
+    return Response.json({ timeseries: { result: Object.entries(series).map(([type, rows]) => ({ meta: { type: [type] }, [type]: rows })) } });
+  }, "TEST4").then((item) => [item.trailingProfit, item.equity, item.equityDate, item.source.includes("Fundamentus")]);
+  assert.deepEqual(await run(page("30/09/2026", "999")), [240, 2000, "2026-09-30", true]);
+  assert.deepEqual(await run(page("30/09/2026", "999"), "BRL", []), [999, 2000, "2026-09-30", true]);
+  assert.deepEqual(await run(page("30/06/2026", "999")), [320, 1900, "2026-06-30", false]);
+  assert.deepEqual(await run(page("30/06/2026", "1.200"), "USD"), [1200, 2000, "2026-06-30", true]);
+  assert.deepEqual(await run(new Response("bloqueado")), [320, 1900, "2026-06-30", false]);
+});
+
+test("sabe qual balanço já deveria ter saído", () => {
+  assert.deepEqual(["2026-12-24", "2026-11-15", "2026-06-01", "2026-04-10", "2026-02-01"].map(getExpectedBalance), ["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31", "2025-09-30"]);
 });
