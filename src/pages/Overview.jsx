@@ -1,363 +1,207 @@
-import { useState } from "react";
-
-const currencyFormatter = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
-
-const transactionTypes = [
-  { value: "income", label: "Receitas" },
-  { value: "expense", label: "Despesas" },
-  { value: "investment", label: "Investimentos" },
-];
-
-function formatMonthLabel(month) {
-  return new Intl.DateTimeFormat("pt-BR", {
-    month: "long",
-    year: "numeric",
-  }).format(new Date(`${month}-01T12:00:00`));
-}
-
-function formatTransactionDate(date) {
-  if (!date) {
-    return "Sem data";
-  }
-
-  return new Intl.DateTimeFormat("pt-BR").format(
-    new Date(`${date}T12:00:00`),
-  );
-}
+import { useMemo, useState } from "react";
+import MonthlyChart from "../components/MonthlyChart";
+import TransactionItem from "../components/TransactionItem";
+import {
+  CARD_TYPE, expensesByCategory, filterByPeriod, formatDate, formatMoney, formatMonth, getAccountBalance,
+  getCardBill, getToday, getUpcoming, monthlySeries, shiftMonth, sumType,
+} from "../lib/finance";
+import { buildPortfolio } from "../lib/investmentPortfolio";
 
 function getPeriodLabel(period) {
   const [type, value] = period.split(":");
-
-  if (type === "month") return formatMonthLabel(value);
-  if (type === "range") return `Últimos ${value} meses`;
-  if (type === "year") return value;
-
-  return formatMonthLabel(period);
+  if (type === "month") return formatMonth(value);
+  if (type === "range") return value === "12" ? "últimos 12 meses" : `últimos ${value} meses`;
+  return value;
 }
 
-function filterByPeriod(transactions, period) {
-  const [type, value] = period.includes(":")
-    ? period.split(":")
-    : ["month", period];
-
-  if (type === "month" || type === "year") {
-    return transactions.filter((transaction) =>
-      transaction.date?.startsWith(value),
-    );
-  }
-
-  const numberOfMonths = Number(value);
-  const today = new Date();
-  const firstDate = new Date(
-    today.getFullYear(),
-    today.getMonth() - numberOfMonths + 1,
-    1,
-  )
-    .toISOString()
-    .slice(0, 10);
-  const lastDate = new Date(today.getFullYear(), today.getMonth() + 1, 1)
-    .toISOString()
-    .slice(0, 10);
-
-  return transactions.filter(
-    (transaction) => transaction.date >= firstDate && transaction.date < lastDate,
-  );
+function Comparison({ current, previous }) {
+  if (!previous) return null;
+  const change = Math.round((current / previous - 1) * 100);
+  if (change === 0) return <small>Igual ao mês anterior</small>;
+  return <small>{Math.abs(change)}% {change > 0 ? "a mais" : "a menos"} que no mês anterior</small>;
 }
 
-function createFlowPoints(transactions) {
-  const orderedTransactions = [...transactions].sort((first, second) =>
-    (first.date ?? "").localeCompare(second.date ?? ""),
-  );
-
-  if (orderedTransactions.length === 0) {
-    return "";
-  }
-
-  let balance = 0;
-  const balances = orderedTransactions.map((transaction) => {
-    balance += transaction.type === "income" ? transaction.value : -transaction.value;
-    return balance;
+function Overview({
+  accounts, budgets, fixedIncomeInvestments, investmentOperations, investmentQuotes, investments,
+  onNavigate, onSync, onViewTransactions, syncStatus, transactions,
+}) {
+  const today = getToday();
+  const currentMonth = today.slice(0, 7);
+  const months = [...new Set([currentMonth, ...transactions.map((item) => item.date?.slice(0, 7)).filter(Boolean)])]
+    .sort((first, second) => second.localeCompare(first));
+  const years = [...new Set(months.map((month) => month.slice(0, 4)))];
+  const [period, setPeriod] = useState(() => {
+    const latest = months.find((month) => month <= currentMonth && transactions.some((item) => item.date?.startsWith(month)));
+    return `month:${latest ?? currentMonth}`;
   });
-  const minBalance = Math.min(...balances, 0);
-  const maxBalance = Math.max(...balances, 1);
-  const difference = maxBalance - minBalance || 1;
+  const [periodType, periodValue] = period.split(":");
+  const isMonth = periodType === "month";
 
-  return balances
-    .map((currentBalance, index) => {
-      const x = 8 + (index / Math.max(balances.length - 1, 1)) * 284;
-      const y = 72 - ((currentBalance - minBalance) / difference) * 56;
-
-      return `${x},${y}`;
-    })
-    .join(" ");
-}
-
-function getValueClass(type) {
-  if (type === "income") return "income-text";
-  if (type === "investment") return "investment-text";
-
-  return "expense-text";
-}
-
-function getAccountName(accountId, accounts) {
-  return accounts.find((account) => account.id === accountId)?.name ?? "Sem conta";
-}
-
-function Overview({ accounts, transactions, onViewTransactions }) {
-  const availableMonths = [
-    ...new Set(
-      transactions
-        .map((transaction) => transaction.date?.slice(0, 7))
-        .filter(Boolean),
-    ),
-  ].sort((firstMonth, secondMonth) => secondMonth.localeCompare(firstMonth));
-
-  const availableYears = [
-    ...new Set(availableMonths.map((month) => month.slice(0, 4))),
-  ].sort((firstYear, secondYear) => secondYear.localeCompare(firstYear));
-
-  const [selectedPeriod, setSelectedPeriod] = useState(
-    availableMonths[0] ? `month:${availableMonths[0]}` : "range:3",
+  const portfolio = useMemo(
+    () => buildPortfolio({ investments, investmentOperations, investmentQuotes, fixedIncomeInvestments }).summary,
+    [investments, investmentOperations, investmentQuotes, fixedIncomeInvestments],
   );
-  const [selectedCategory, setSelectedCategory] = useState("");
-  const [selectedType, setSelectedType] = useState("");
+  const items = filterByPeriod(transactions, period, today);
+  const income = sumType(items, "income");
+  const expense = sumType(items, "expense");
+  const invested = sumType(items, "investment");
+  // No mês atual, compara com os mesmos dias do mês anterior para não parecer que gastou menos.
+  const previousItems = isMonth
+    ? filterByPeriod(transactions, `month:${shiftMonth(periodValue, -1)}`, today)
+      .filter((item) => periodValue !== currentMonth || item.date.slice(8) <= today.slice(8))
+    : [];
+  const categories = expensesByCategory(items);
+  const categoryTotal = categories.reduce((total, item) => total + item.total, 0);
 
-  const availableCategories = [
-    ...new Set(transactions.map((transaction) => transaction.category)),
-  ].sort();
-
-  // Esses dados são usados pelo fluxo e pelas categorias: somente o período importa.
-  const periodTransactions = filterByPeriod(transactions, selectedPeriod);
-
-  // Cards e lançamentos recentes também respeitam categoria e tipo.
-  const filteredTransactions = periodTransactions.filter((transaction) => {
-    const isSelectedCategory =
-      !selectedCategory || transaction.category === selectedCategory;
-    const isSelectedType = !selectedType || transaction.type === selectedType;
-
-    return isSelectedCategory && isSelectedType;
-  });
-
-  const incomeTotal = filteredTransactions
-    .filter((transaction) => transaction.type === "income")
-    .reduce((total, transaction) => total + transaction.value, 0);
-  const expenseTotal = filteredTransactions
-    .filter((transaction) => transaction.type === "expense")
-    .reduce((total, transaction) => total + transaction.value, 0);
-  const investmentTotal = filteredTransactions
-    .filter((transaction) => transaction.type === "investment")
-    .reduce((total, transaction) => total + transaction.value, 0);
-  const periodBalance = incomeTotal - expenseTotal;
-  const savingsRate = incomeTotal > 0 ? (investmentTotal / incomeTotal) * 100 : 0;
-
-  const expenseByCategory = periodTransactions
-    .filter((transaction) => transaction.type === "expense")
-    .reduce(
-      (totals, transaction) => ({
-        ...totals,
-        [transaction.category]:
-          (totals[transaction.category] ?? 0) + transaction.value,
-      }),
-      {},
-    );
-
-  const expenseCategories = Object.entries(expenseByCategory).sort(
-    ([, firstValue], [, secondValue]) => secondValue - firstValue,
-  );
-
-  const recentTransactions = [...filteredTransactions]
-    .sort((first, second) =>
-      (second.date ?? "").localeCompare(first.date ?? ""),
-    )
-    .slice(0, 3);
-
-  const flowPoints = createFlowPoints(periodTransactions);
-  const categoryExpenseTotal = expenseCategories.reduce(
-    (total, [, value]) => total + value,
-    0,
-  );
+  const balance = accounts.filter((account) => account.type !== CARD_TYPE)
+    .reduce((total, account) => total + getAccountBalance(account, transactions, today), 0);
+  const bills = accounts.reduce((total, account) => total + (getCardBill(account, today)?.amount ?? 0), 0);
+  const upcoming = getUpcoming(accounts, transactions, today);
+  const linked = accounts.filter((account) => account.bankId);
+  const lastSync = linked.map((account) => account.bankSyncedAt).filter(Boolean).sort()[0];
+  const overBudget = isMonth ? budgets.filter((budget) => (
+    budget.month.startsWith(periodValue) &&
+    (categories.find((item) => item.category === budget.category)?.total ?? 0) > budget.limitAmount
+  )) : [];
+  const recent = items.filter((item) => item.date <= today)
+    .sort((first, second) => second.date.localeCompare(first.date)).slice(0, 6);
+  const names = new Map(accounts.map((account) => [account.id, account.name]));
 
   return (
     <section className="overview-page">
       <header className="page-header overview-header">
         <div>
           <h1>Olá, Pablo</h1>
-          <p>Seu panorama financeiro de {getPeriodLabel(selectedPeriod)}.</p>
+          <p>Seu panorama financeiro de {getPeriodLabel(period)}.</p>
         </div>
-
-        <div className="overview-filters">
+        <div className="header-actions">
+          {linked.length > 0 ? (
+            <button className="secondary-button" disabled={syncStatus.isSyncing} onClick={onSync} type="button">
+              {syncStatus.isSyncing ? "Buscando no banco..." : "Atualizar gastos"}
+            </button>
+          ) : (
+            <button className="secondary-button" onClick={() => onNavigate("Open Finance")} type="button">Conectar banco</button>
+          )}
           <label className="overview-filter">
             <span>Período</span>
-            <select
-              onChange={(event) => setSelectedPeriod(event.target.value)}
-              value={selectedPeriod}
-            >
+            <select onChange={(event) => setPeriod(event.target.value)} value={period}>
               <optgroup label="Por mês">
-                {availableMonths.map((month) => (
-                  <option key={month} value={`month:${month}`}>
-                    {formatMonthLabel(month)}
-                  </option>
-                ))}
+                {months.map((month) => <option key={month} value={`month:${month}`}>{formatMonth(month)}</option>)}
               </optgroup>
               <optgroup label="Períodos">
                 <option value="range:3">Últimos 3 meses</option>
                 <option value="range:6">Últimos 6 meses</option>
-                <option value="range:12">Último ano</option>
+                <option value="range:12">Últimos 12 meses</option>
               </optgroup>
               <optgroup label="Por ano">
-                {availableYears.map((year) => (
-                  <option key={year} value={`year:${year}`}>
-                    {year}
-                  </option>
-                ))}
+                {years.map((year) => <option key={year} value={`year:${year}`}>{year}</option>)}
               </optgroup>
-            </select>
-          </label>
-
-          <label className="overview-filter">
-            <span>Categoria</span>
-            <select
-              onChange={(event) => setSelectedCategory(event.target.value)}
-              value={selectedCategory}
-            >
-              <option value="">Todas</option>
-              {availableCategories.map((category) => (
-                <option key={category} value={category}>
-                  {category}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="overview-filter">
-            <span>Tipo</span>
-            <select
-              onChange={(event) => setSelectedType(event.target.value)}
-              value={selectedType}
-            >
-              <option value="">Todos</option>
-              {transactionTypes.map((type) => (
-                <option key={type.value} value={type.value}>
-                  {type.label}
-                </option>
-              ))}
             </select>
           </label>
         </div>
       </header>
 
+      {(syncStatus.error || syncStatus.message) && (
+        <p className={syncStatus.error ? "data-error" : "sync-message"} role="status">{syncStatus.error || syncStatus.message}</p>
+      )}
+      {overBudget.length > 0 && (
+        <p className="data-error">
+          Orçamento estourado em {overBudget.map((budget) => budget.category).join(", ")}.{" "}
+          <button className="text-button" onClick={() => onNavigate("Orçamentos")} type="button">Ver orçamentos</button>
+        </p>
+      )}
+
+      <section className="wealth-card" aria-label="Patrimônio">
+        <div>
+          <span>Patrimônio hoje</span>
+          <strong>{formatMoney(balance + portfolio.currentValue - bills)}</strong>
+          {lastSync && <small>Banco atualizado em {new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(lastSync))}</small>}
+        </div>
+        <dl>
+          <div><dt>Contas</dt><dd>{formatMoney(balance)}</dd></div>
+          <div><dt>Investimentos</dt><dd>{formatMoney(portfolio.currentValue)}</dd></div>
+          <div><dt>Faturas em aberto</dt><dd>{bills > 0 && "− "}{formatMoney(bills)}</dd></div>
+        </dl>
+      </section>
+
       <section className="summary-grid">
         <article className="summary-card">
-          <span>Saldo do período</span>
-          <strong>{currencyFormatter.format(periodBalance)}</strong>
-          <small>Receitas menos despesas</small>
-        </article>
-        <article className="summary-card">
           <span>Receitas</span>
-          <strong className="income-text">
-            {currencyFormatter.format(incomeTotal)}
-          </strong>
-          <small>Total que entrou</small>
+          <strong className="income-text">{formatMoney(income)}</strong>
+          <Comparison current={income} previous={sumType(previousItems, "income")} />
         </article>
         <article className="summary-card">
           <span>Despesas</span>
-          <strong className="expense-text">
-            {currencyFormatter.format(expenseTotal)}
-          </strong>
-          <small>Total que saiu</small>
+          <strong className="expense-text">{formatMoney(expense)}</strong>
+          <Comparison current={expense} previous={sumType(previousItems, "expense")} />
+        </article>
+        <article className="summary-card">
+          <span>Saldo do período</span>
+          <strong>{formatMoney(income - expense)}</strong>
+          <small>Receitas menos despesas</small>
         </article>
         <article className="summary-card">
           <span>Taxa de economia</span>
-          <strong className="savings-text">
-            {savingsRate.toFixed(1).replace(".", ",")}%
-          </strong>
-          <small>{currencyFormatter.format(investmentTotal)} investidos</small>
+          <strong className="savings-text">{(income > 0 ? invested / income * 100 : 0).toFixed(1).replace(".", ",")}%</strong>
+          <small>{formatMoney(invested)} investidos</small>
         </article>
       </section>
 
       <section className="overview-insights">
-        <article className="panel flow-panel">
-          <h2>Fluxo do mês</h2>
-          <p>Receitas, despesas e investimentos acumulados no período.</p>
-
-          {flowPoints ? (
-            <svg
-              aria-label="Gráfico de fluxo financeiro"
-              className="flow-chart"
-              role="img"
-              viewBox="0 0 300 80"
-            >
-              <line x1="0" x2="300" y1="16" y2="16" />
-              <line x1="0" x2="300" y1="40" y2="40" />
-              <line x1="0" x2="300" y1="64" y2="64" />
-              <polyline points={flowPoints} />
-            </svg>
-          ) : (
-            <p className="empty-message">Não há dados para este período.</p>
-          )}
+        <article className="panel">
+          <h2>Receitas e despesas</h2>
+          <MonthlyChart series={monthlySeries(transactions, isMonth ? periodValue : currentMonth)} />
         </article>
 
-        <article className="panel category-panel">
-          <h2>Despesas por categoria</h2>
-
-          {expenseCategories.length > 0 ? (
-            <div className="category-bars">
-              {expenseCategories.map(([category, total]) => {
-                const percentage = (total / categoryExpenseTotal) * 100;
-
-                return (
-                  <div className="category-bar" key={category}>
-                    <div>
-                      <span>{category}</span>
-                      <strong>{currencyFormatter.format(total)}</strong>
-                    </div>
-                    <div className="category-bar-track">
-                      <span style={{ width: `${percentage}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="empty-message">Não há despesas neste período.</p>
-          )}
+        <article className="panel">
+          <h2>Próximos 30 dias</h2>
+          {upcoming.length > 0 ? (
+            <>
+              <p>{formatMoney(upcoming.reduce((total, item) => total + item.amount, 0))} previstos</p>
+              <ul className="upcoming-list">
+                {upcoming.slice(0, 6).map((item) => (
+                  <li key={item.key}>
+                    <time dateTime={item.date}>{formatDate(item.date, { day: "2-digit", month: "2-digit" })}</time>
+                    <div><strong>{item.name}</strong><span>{item.kind}</span></div>
+                    <strong>{formatMoney(item.amount)}</strong>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : <p className="empty-message">Faturas e cobranças que se repetem todo mês aparecem aqui.</p>}
         </article>
       </section>
 
-      <section className="panel recent-transactions">
-        <div className="panel-title-row">
-          <div>
-            <h2>Lançamentos recentes</h2>
-            <p>Movimentações com os filtros selecionados</p>
-          </div>
-          <button className="text-button" onClick={onViewTransactions} type="button">
-            Ver todos
-          </button>
-        </div>
+      <section className="overview-insights is-even">
+        <article className="panel">
+          <h2>Despesas por categoria</h2>
+          {categories.length > 0 ? (
+            <div className="category-list">
+              {categories.slice(0, 8).map((item) => (
+                <button
+                  key={item.category}
+                  onClick={() => onViewTransactions({ category: item.category, type: "expense", month: isMonth ? periodValue : "" })}
+                  title={`Ver lançamentos de ${item.category}`}
+                  type="button"
+                >
+                  <span>{item.category}</span>
+                  <span>{formatMoney(item.total)} <small>{Math.round(item.total / categoryTotal * 100)}%</small></span>
+                  <span className="category-bar-track"><span style={{ width: `${item.total / categories[0].total * 100}%` }} /></span>
+                </button>
+              ))}
+            </div>
+          ) : <p className="empty-message">Não há despesas neste período.</p>}
+        </article>
 
-        {recentTransactions.length > 0 ? (
-          recentTransactions.map((transaction) => (
-            <article className="recent-transaction" key={transaction.id}>
-              <div>
-                <strong>{transaction.description}</strong>
-                <span>
-                  {transaction.category} · {formatTransactionDate(transaction.date)}
-                  {" · "}
-                  {getAccountName(transaction.accountId, accounts)}
-                </span>
-              </div>
-              <strong className={getValueClass(transaction.type)}>
-                {transaction.type === "income" ? "+ " : "− "}
-                {currencyFormatter.format(transaction.value)}
-              </strong>
-            </article>
-          ))
-        ) : (
-          <p className="empty-message">Nenhum lançamento encontrado.</p>
-        )}
+        <article className="panel">
+          <div className="panel-title-row">
+            <h2>Lançamentos recentes</h2>
+            <button className="text-button" onClick={() => onViewTransactions()} type="button">Ver todos</button>
+          </div>
+          {recent.length > 0
+            ? recent.map((item) => <TransactionItem accountName={names.get(item.accountId)} key={item.id} transaction={item} />)
+            : <p className="empty-message">Nenhum lançamento neste período.</p>}
+        </article>
       </section>
     </section>
   );

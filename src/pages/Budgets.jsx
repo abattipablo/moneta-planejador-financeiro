@@ -1,14 +1,7 @@
 import { useState } from "react";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { countsInBudget, expenseCategories, shiftMonth } from "../lib/finance";
 
-const categories = [
-  "Alimentação",
-  "Assinaturas",
-  "Moradia",
-  "Transporte",
-  "Lazer",
-  "Outros",
-];
 
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -31,7 +24,9 @@ function formatMonthLabel(month) {
 
 function Budgets({
   budgets,
+  categories,
   onAddBudget,
+  onCopyBudgets,
   onDeleteBudget,
   onUpdateBudget,
   transactions,
@@ -54,7 +49,7 @@ function Budgets({
   const expensesByCategory = transactions
     .filter(
       (transaction) =>
-        transaction.type === "expense" && transaction.date.startsWith(selectedMonth),
+        transaction.type === "expense" && countsInBudget(transaction) && transaction.date.startsWith(selectedMonth),
     )
     .reduce(
       (totals, transaction) => ({
@@ -74,11 +69,24 @@ function Budgets({
     0,
   );
 
+  const previousBudgets = selectedMonth
+    ? budgets.filter((budget) => budget.month.startsWith(shiftMonth(selectedMonth, -1)))
+    : [];
+
+  async function handleCopyPrevious() {
+    setFormError("");
+    setIsSaving(true);
+    const error = await onCopyBudgets(previousBudgets, selectedMonth);
+    if (error) setFormError(error);
+    setIsSaving(false);
+  }
+
   function resetForm() {
     setCategory("");
     setLimitAmount("");
     setEditingId(null);
     setFormError("");
+    setIsSaving(false);
   }
 
   function closeForm() {
@@ -183,7 +191,7 @@ function Budgets({
               value={category}
             >
               <option disabled value="">Selecione uma categoria</option>
-              {categories.map((item) => (
+              {categories.filter((item) => expenseCategories.includes(item)).map((item) => (
                 <option key={item} value={item}>{item}</option>
               ))}
             </select>
@@ -247,6 +255,7 @@ function Budgets({
                   const spent = expensesByCategory[budget.category] ?? 0;
                   const percentage = (spent / budget.limitAmount) * 100;
                   const isOverLimit = percentage > 100;
+                  const isNearLimit = percentage >= 80 && !isOverLimit;
 
                   return (
                     <article className="budget-card" key={budget.id}>
@@ -264,7 +273,7 @@ function Budgets({
 
                       <div className="budget-progress" aria-label={`${percentage.toFixed(0)}% do orçamento usado`}>
                         <span
-                          className={isOverLimit ? "over-limit" : ""}
+                          className={isOverLimit ? "over-limit" : isNearLimit ? "near-limit" : ""}
                           style={{ width: `${Math.min(percentage, 100)}%` }}
                         />
                       </div>
@@ -273,7 +282,7 @@ function Budgets({
                         <span className={isOverLimit ? "expense-text" : "income-text"}>
                           {isOverLimit
                             ? `${currencyFormatter.format(spent - budget.limitAmount)} acima do limite`
-                            : `${currencyFormatter.format(budget.limitAmount - spent)} disponível`}
+                            : `${isNearLimit ? "Atenção: só " : ""}${currencyFormatter.format(budget.limitAmount - spent)} disponível`}
                         </span>
                         <div>
                           <button className="edit-button" onClick={() => handleEditClick(budget)} type="button">
@@ -289,7 +298,15 @@ function Budgets({
                 })}
               </div>
             ) : (
-              <p className="empty-message">Nenhum orçamento cadastrado para este mês.</p>
+              <div className="empty-state">
+                <p>Nenhum orçamento cadastrado para este mês.</p>
+                {previousBudgets.length > 0 && (
+                  <button className="secondary-button" disabled={isSaving} onClick={handleCopyPrevious} type="button">
+                    {isSaving ? "Copiando..." : "Copiar do mês anterior"}
+                  </button>
+                )}
+                {formError && <p className="form-submit-error" role="alert">{formError}</p>}
+              </div>
             )}
           </section>
         </>

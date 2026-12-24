@@ -1,0 +1,226 @@
+// Consultas públicas usadas pela carteira. O fetch chega por parâmetro para os testes simularem as respostas.
+type Http = (input: string, init?: RequestInit) => Promise<Response>;
+type Asset = { ticker: string; type: string };
+type Dividend = { comDate: string; exDate: string | null; payDate: string | null; amount: number; kind: string };
+type AssetData = {
+  ticker: string; name: string | null; price: number | null;
+  months: Record<string, number>; dividends: Dividend[];
+};
+
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+const isoDate = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
+const cryptoNames: Record<string, string> = {
+  BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana", USDT: "Tether", USDC: "USD Coin", BNB: "BNB", XRP: "XRP",
+  ADA: "Cardano", DOGE: "Dogecoin", LTC: "Litecoin", LINK: "Chainlink", AVAX: "Avalanche", DOT: "Polkadot",
+};
+
+// deno-lint-ignore no-explicit-any
+async function getJson(http: Http, url: URL | string, headers: Record<string, string> = {}): Promise<any> {
+  const response = await http(String(url), {
+    headers: { "User-Agent": "Mozilla/5.0 Moneta/1.0", Accept: "application/json", ...headers },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return await response.json();
+}
+
+/** Preço, fechamentos mensais e proventos do Yahoo, desfazendo o ajuste por desdobramento. */
+async function fromYahoo(http: Http, ticker: string, startDate: string): Promise<AssetData> {
+  const url = new URL(`https://query1.finance.yahoo.com/v8/finance/chart/${ticker}.SA`);
+  // Alguns dias a mais garantem o pregão anterior ao primeiro provento.
+  url.searchParams.set("period1", String(Date.parse(`${startDate}T00:00:00Z`) / 1000 - 10 * 86400));
+  url.searchParams.set("period2", String(Math.floor(Date.now() / 1000) + 86400));
+  url.searchParams.set("interval", "1d");
+  url.searchParams.set("events", "div,splits");
+  const result = (await getJson(http, url)).chart?.result?.[0];
+  if (!result) throw new Error("Ativo não encontrado.");
+
+  const splits = Object.values(result.events?.splits ?? {}) as { date: number; numerator: number; denominator: number }[];
+  const factor = (date: string) => splits.reduce((total, split) => (
+    split.denominator > 0 && isoDate(split.date) > date ? total * split.numerator / split.denominator : total
+  ), 1);
+  const days: string[] = (result.timestamp ?? []).map(isoDate);
+  const closes: (number | null)[] = result.indicators?.quote?.[0]?.close ?? [];
+  const months: Record<string, number> = {};
+  days.forEach((date, index) => {
+    const close = closes[index];
+    if (typeof close === "number" && close > 0) months[date.slice(0, 7)] = Number((close * factor(date)).toFixed(6));
+  });
+  const dividends = (Object.values(result.events?.dividends ?? {}) as { date: number; amount: number }[]).flatMap((event) => {
+    const exDate = isoDate(event.date);
+    // A data-com é o último pregão antes de a cota ficar sem direito ao provento.
+    const comDate = days.filter((date) => date < exDate).at(-1);
+    return comDate && event.amount > 0
+      ? [{ comDate, exDate, payDate: null, amount: Number((event.amount * factor(exDate)).toFixed(8)), kind: "" }] : [];
+  });
+  const price = Number(result.meta?.regularMarketPrice);
+  return { ticker, name: result.meta?.longName ?? result.meta?.shortName ?? null, price: price > 0 ? price : null, months, dividends };
+}
+
+/** Proventos da brapi, com data-com e pagamento. Depende do plano: sem acesso, o mapa volta vazio. */
+async function fromBrapi(http: Http, token: string | undefined, assets: Asset[], startDate: string) {
+  const found = new Map<string, Dividend[]>();
+  if (!token) return found;
+  const groups: Record<string, string[]> = { stocks: [], fii: [], funds: [] };
+  for (const { ticker, type } of assets) {
+    groups[type === "Ações" ? "stocks" : type === "Fundos imobiliários" ? "fii" : "funds"].push(ticker);
+  }
+  // O plano gratuito permite uma requisição por vez.
+  for (const [path, tickers] of Object.entries(groups)) {
+    if (tickers.length === 0) continue;
+    try {
+      const data = await getJson(http, `https://brapi.dev/api/v2/${path}/dividends?symbols=${tickers.join(",")}`, { Authorization: `Bearer ${token}` });
+      // deno-lint-ignore no-explicit-any
+      const rows: any[] = Array.isArray(data.dividends) ? data.dividends
+        // deno-lint-ignore no-explicit-any
+        : (data.results ?? []).flatMap((item: any) => (item.data?.cashDividends ?? item.data?.dividends ?? [])
+          // deno-lint-ignore no-explicit-any
+          .map((row: any) => ({ ...row, symbol: item.requestedSymbol ?? item.symbol })));
+      for (const row of rows) {
+        const read = (value: unknown) => typeof value === "string" && datePattern.test(value.slice(0, 10)) ? value.slice(0, 10) : null;
+        const comDate = read(row.lastDatePrior);
+        const amount = Number(row.rawRate ?? row.rate);
+        const label = String(row.label ?? "").toUpperCase();
+        if (!comDate || comDate < startDate || !(amount > 0) || /AMORT|RESGATE|SUBSCRI/.test(label)) continue;
+        found.set(row.symbol, [...found.get(row.symbol) ?? [], {
+          comDate, exDate: read(row.exDate), payDate: read(row.paymentDate), amount,
+          kind: /JCP|JRS|JUROS/.test(label) ? "JCP" : label.startsWith("DIVID") ? "Dividendo" : "Rendimento",
+        }]);
+      }
+    } catch (error) {
+      console.error("brapi dividends:", path, error instanceof Error ? error.message : error);
+    }
+  }
+  return found;
+}
+
+async function binanceMonths(http: Http, symbol: string, startDate: string) {
+  const url = new URL("https://data-api.binance.vision/api/v3/klines");
+  url.searchParams.set("symbol", symbol);
+  url.searchParams.set("interval", "1M");
+  url.searchParams.set("startTime", String(Date.parse(`${startDate.slice(0, 7)}-01T00:00:00Z`)));
+  url.searchParams.set("limit", "1000");
+  const rows = await getJson(http, url) as [number, string, string, string, string][];
+  if (!Array.isArray(rows) || rows.length === 0) throw new Error("Moeda não encontrada.");
+  return Object.fromEntries(rows.map((row) => [new Date(row[0]).toISOString().slice(0, 7), Number(row[4])]));
+}
+
+/** Criptomoeda em reais. Sem par direto com o real, passa pelo dólar digital (USDT). */
+async function fromBinance(http: Http, ticker: string, startDate: string): Promise<AssetData> {
+  let months: Record<string, number>;
+  try {
+    months = await binanceMonths(http, `${ticker}BRL`, startDate);
+  } catch {
+    const [coin, dollar] = await Promise.all([
+      binanceMonths(http, `${ticker}USDT`, startDate), binanceMonths(http, "USDTBRL", startDate),
+    ]);
+    months = Object.fromEntries(Object.entries(coin).filter(([month]) => dollar[month]).map(([month, price]) => [month, price * dollar[month]]));
+  }
+  return { ticker, name: cryptoNames[ticker] ?? ticker, price: months[Object.keys(months).sort().at(-1) ?? ""] ?? null, months, dividends: [] };
+}
+
+export async function getAssets(http: Http, token: string | undefined, assets: Asset[], startDate: string) {
+  const isCrypto = (asset: Asset) => asset.type === "Criptomoedas";
+  const [dividends, results] = await Promise.all([
+    fromBrapi(http, token, assets.filter((asset) => !isCrypto(asset)), startDate),
+    Promise.allSettled(assets.map((asset) => isCrypto(asset)
+      ? fromBinance(http, asset.ticker, startDate) : fromYahoo(http, asset.ticker, startDate))),
+  ]);
+  const errors: string[] = [];
+  const found: AssetData[] = [];
+  results.forEach((result, index) => {
+    const { ticker } = assets[index];
+    const official = dividends.get(ticker);
+    if (result.status === "fulfilled") {
+      found.push({ ...result.value, dividends: official ?? result.value.dividends.filter((item) => item.comDate >= startDate) });
+      return;
+    }
+    errors.push(ticker);
+    if (official) found.push({ ticker, name: null, price: null, months: {}, dividends: official });
+  });
+  return { assets: found, errors, updatedAt: new Date().toISOString() };
+}
+
+const treasuryUrl = "https://www.tesourotransparente.gov.br/ckan/dataset/df56aa42-484a-4a59-8184-7676580c81e3/resource/796d2059-14e9-44e3-80c9-2d9e30b405c1/download/precotaxatesourodireto.csv";
+type Bond = { title: string; maturity: string; date: string };
+const bondKey = (title: string, maturity: string) => `${title}|${maturity}`;
+
+/** Títulos à venda e preço em cada compra. O arquivo vem do dia mais novo ao mais antigo, então a leitura para cedo. */
+export async function getTreasury(http: Http, bonds: Bond[]) {
+  const response = await http(treasuryUrl, { headers: { "User-Agent": "Mozilla/5.0 Moneta/1.0" }, signal: AbortSignal.timeout(50000) });
+  if (!response.ok || !response.body) throw new Error("O Tesouro não respondeu.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("latin1");
+  const number = (value: string) => Number(value?.replace(",", "."));
+  const toIso = (value: string) => value?.split("/").reverse().join("-");
+  const titles: { title: string; maturity: string; rate: number; price: number }[] = [];
+  const latest = new Map<string, number>();
+  const pending = new Set(bonds);
+  const prices: (Bond & { buy: number; now: number })[] = [];
+  let newest = "";
+  let rest = "";
+  reading: for (;;) {
+    const { done, value } = await reader.read();
+    const lines = (rest + (value ? decoder.decode(value, { stream: true }) : "")).split(/\r?\n/);
+    rest = done ? "" : lines.pop() ?? "";
+    for (const line of lines) {
+      const [title, dueDate, baseDate, rate, , buyPrice, sellPrice] = line.split(";");
+      const date = toIso(baseDate);
+      if (!datePattern.test(date ?? "")) continue;
+      newest ||= date;
+      const maturity = toIso(dueDate);
+      const buy = number(buyPrice) || number(sellPrice);
+      if (date === newest) {
+        titles.push({ title, maturity, rate: number(rate), price: buy });
+        latest.set(bondKey(title, maturity), number(sellPrice) || buy);
+      } else if (pending.size === 0) break reading;
+      for (const bond of pending) {
+        if (bond.title !== title || bond.maturity !== maturity || date > bond.date || !(buy > 0)) continue;
+        const now = latest.get(bondKey(title, maturity));
+        if (now) prices.push({ ...bond, buy, now });
+        pending.delete(bond);
+      }
+    }
+    if (done) break;
+  }
+  await reader.cancel().catch(() => {});
+  return { titles, prices, date: newest };
+}
+
+async function getSeries(http: Http, code: number, startDate: string) {
+  // O Banco Central limita séries diárias a dez anos por consulta.
+  const oldest = new Date();
+  oldest.setUTCFullYear(oldest.getUTCFullYear() - 10);
+  oldest.setUTCDate(oldest.getUTCDate() + 2);
+  const start = [startDate, oldest.toISOString().slice(0, 10)].sort().at(-1)!;
+  const url = new URL(`https://api.bcb.gov.br/dados/serie/bcdata.sgs.${code}/dados`);
+  url.searchParams.set("formato", "json");
+  url.searchParams.set("dataInicial", start.split("-").reverse().join("/"));
+  url.searchParams.set("dataFinal", new Date().toISOString().slice(0, 10).split("-").reverse().join("/"));
+  const rows = await getJson(http, url) as { data: string; valor: string }[];
+  return rows.map((row) => [row.data.split("/").reverse().join("-"), Number(row.valor)]);
+}
+
+/** CDI diário e IPCA mensal, em % no período. */
+export async function getRates(http: Http, startDate: string) {
+  const [cdi, ipca] = await Promise.all([
+    getSeries(http, 12, startDate), getSeries(http, 433, `${startDate.slice(0, 7)}-01`),
+  ]);
+  return { cdi, ipca };
+}
+
+/** Confere o pedido antes de usar qualquer valor em endereços externos. */
+export function readAssets(value: unknown): Asset[] {
+  return (Array.isArray(value) ? value : []).filter((item) => (
+    typeof item?.type === "string" && typeof item.ticker === "string" &&
+    (item.type === "Criptomoedas" ? /^[A-Z0-9]{2,10}$/ : /^[A-Z0-9]{4,12}$/).test(item.ticker)
+  )).slice(0, 10);
+}
+
+export function readBonds(value: unknown): Bond[] {
+  return (Array.isArray(value) ? value : []).filter((item) => (
+    typeof item?.title === "string" && datePattern.test(item.maturity) && datePattern.test(item.date)
+  )).slice(0, 60);
+}
+
+export const readStart = (value: unknown) => typeof value === "string" && datePattern.test(value) ? value : "2015-01-01";

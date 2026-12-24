@@ -1,29 +1,10 @@
 import { useState } from "react";
+import CategoryReview from "../components/CategoryReview";
 import ConfirmDialog from "../components/ConfirmDialog";
+import TransactionItem from "../components/TransactionItem";
+import { buildCsv, formatDate, formatMoney, formatMonth, getToday, merchantKey, normalizeText, sumType } from "../lib/finance";
 
-const categories = [
-  "Alimentação",
-  "Assinaturas",
-  "Moradia",
-  "Transporte",
-  "Lazer",
-  "Salário",
-  "Investimentos",
-  "Outros",
-];
-
-const currencyFormatter = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
-
-function formatTransactionDate(date) {
-  if (!date) return "Sem data";
-
-  return new Intl.DateTimeFormat("pt-BR").format(
-    new Date(`${date}T12:00:00`),
-  );
-}
+const pageSize = 100;
 
 function formatDateForInput(date) {
   if (!date) return "";
@@ -64,22 +45,16 @@ function formatDateTyping(value) {
   return `${numbers.slice(0, 2)}/${numbers.slice(2, 4)}/${numbers.slice(4)}`;
 }
 
-function getValueClass(type) {
-  if (type === "income") return "income-text";
-  if (type === "investment") return "investment-text";
-
-  return "expense-text";
-}
-
-function getAccountName(accountId, accounts) {
-  return accounts.find((account) => account.id === accountId)?.name ?? "Sem conta";
-}
-
 function Transactions({
   accounts,
+  canCategorize,
+  categories,
+  initialFilters,
   transactions,
   onAddTransaction,
+  onCategorize,
   onDeleteTransaction,
+  onToggleIgnored,
   onUpdateTransaction,
   onViewAccounts,
 }) {
@@ -99,13 +74,65 @@ function Transactions({
   const [transactionToDelete, setTransactionToDelete] = useState(null);
   const [deleteError, setDeleteError] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
+  const [applyToMerchant, setApplyToMerchant] = useState(true);
+  const [listError, setListError] = useState("");
+  const [visibleCount, setVisibleCount] = useState(pageSize);
+  const [filters, setFilters] = useState({
+    accountId: "", category: "", month: "", search: "", type: "", ...initialFilters,
+  });
 
-  const incomeTotal = transactions
-    .filter((transaction) => transaction.type === "income")
-    .reduce((total, transaction) => total + transaction.value, 0);
-  const expenseTotal = transactions
-    .filter((transaction) => transaction.type === "expense")
-    .reduce((total, transaction) => total + transaction.value, 0);
+  const editing = transactions.find((transaction) => transaction.id === editingId);
+  const isImported = Boolean(editing?.externalId);
+  const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
+  const months = [...new Set(transactions.map((item) => item.date?.slice(0, 7)).filter(Boolean))].sort().reverse();
+  const usedCategories = [...new Set(transactions.map((item) => item.category))].sort((first, second) => first.localeCompare(second, "pt-BR"));
+  const search = normalizeText(filters.search);
+  const filtered = transactions.filter((item) => (
+    (!filters.month || item.date?.startsWith(filters.month)) &&
+    (!filters.type || item.type === filters.type) &&
+    (!filters.category || item.category === filters.category) &&
+    (!filters.accountId || item.accountId === filters.accountId) &&
+    (!search || normalizeText(`${item.description} ${item.counterpart ?? ""} ${item.note ?? ""}`).includes(search))
+  )).sort((first, second) => (second.date ?? "").localeCompare(first.date ?? ""));
+  const days = [];
+  for (const item of filtered.slice(0, visibleCount)) {
+    if (days.at(-1)?.date !== item.date) days.push({ date: item.date, items: [] });
+    days.at(-1).items.push(item);
+  }
+  const hasFilters = Object.values(filters).some(Boolean);
+
+  function changeFilter(name, value) {
+    setFilters((current) => ({ ...current, [name]: value }));
+    setVisibleCount(pageSize);
+  }
+
+  function clearFilters() {
+    setFilters({ accountId: "", category: "", month: "", search: "", type: "" });
+    setVisibleCount(pageSize);
+  }
+
+  function handleExport() {
+    const url = URL.createObjectURL(new Blob([buildCsv(filtered, accounts)], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `moneta-${filters.month || getToday()}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function handleIgnore(transaction) {
+    setListError(await onToggleIgnored(transaction) ?? "");
+  }
+
+  const incomeTotal = sumType(filtered, "income");
+  const expenseTotal = sumType(filtered, "expense");
+
+  const similarCount = editing
+    ? transactions.filter((item) => (
+      item.id !== editing.id && item.type === editing.type && item.classification === "ordinary" &&
+      merchantKey(item) === merchantKey(editing)
+    )).length
+    : 0;
 
   function resetForm() {
     setDescription("");
@@ -118,6 +145,8 @@ function Transactions({
     setDateError("");
     setFormError("");
     setEditingId(null);
+    setIsSaving(false);
+    setApplyToMerchant(true);
   }
 
   function closeForm() {
@@ -183,7 +212,10 @@ function Transactions({
     };
 
     if (editingId) {
-      const error = await onUpdateTransaction({ id: editingId, ...transactionData });
+      const error = await onUpdateTransaction(
+        { id: editingId, ...transactionData },
+        applyToMerchant && category !== editing.category && similarCount > 0,
+      );
 
       if (error) {
         setFormError(error);
@@ -243,7 +275,11 @@ function Transactions({
         <form className="transaction-form" onSubmit={handleSubmit}>
           <div className="form-heading">
             <h2>Dados do lançamento</h2>
-            <p>Campos marcados com * são obrigatórios.</p>
+            <p>
+              {isImported
+                ? "Veio do banco: valor, data e conta ficam como no extrato."
+                : "Campos marcados com * são obrigatórios."}
+            </p>
           </div>
 
           <label className="form-field form-field-wide" htmlFor="description">
@@ -261,6 +297,7 @@ function Transactions({
           <label className="form-field" htmlFor="value">
             Valor *
             <input
+              disabled={isImported}
               id="value"
               min="0.01"
               onChange={(event) => setValue(event.target.value)}
@@ -281,8 +318,19 @@ function Transactions({
               value={category}
             >
               <option disabled value="">Selecione uma categoria</option>
-              {categories.map((item) => <option key={item}>{item}</option>)}
+              {[...new Set([...categories, ...(category ? [category] : [])])].map((item) => <option key={item}>{item}</option>)}
             </select>
+            {editing && category !== editing.category && similarCount > 0 && (
+              <span className="checkbox-row">
+                <input
+                  checked={applyToMerchant}
+                  id="apply-merchant"
+                  onChange={(event) => setApplyToMerchant(event.target.checked)}
+                  type="checkbox"
+                />
+                Aplicar também a {similarCount} {similarCount === 1 ? "lançamento parecido" : "lançamentos parecidos"}
+              </span>
+            )}
           </label>
 
           <label className="form-field" htmlFor="type">
@@ -294,15 +342,17 @@ function Transactions({
               value={type}
             >
               <option disabled value="">Selecione o tipo</option>
-              <option value="expense">Despesa</option>
-              <option value="income">Receita</option>
-              <option value="investment">Investimento</option>
+              {/* No extrato, entrada não pode virar saída: o saldo deixaria de bater. */}
+              {(!isImported || editing.type !== "income") && <option value="expense">Despesa</option>}
+              {(!isImported || editing.type === "income") && <option value="income">Receita</option>}
+              {(!isImported || editing.type !== "income") && <option value="investment">Investimento</option>}
             </select>
           </label>
 
           <label className="form-field" htmlFor="date">
             Data *
             <input
+              disabled={isImported}
               id="date"
               inputMode="numeric"
               maxLength="10"
@@ -322,6 +372,7 @@ function Transactions({
           <label className="form-field" htmlFor="account">
             Conta *
             <select
+              disabled={isImported}
               id="account"
               onChange={(event) => setAccountId(event.target.value)}
               required
@@ -363,63 +414,116 @@ function Transactions({
         </form>
       ) : (
         <>
+          {canCategorize && <CategoryReview onSave={onCategorize} transactions={transactions} />}
+
+          <section className="filter-bar" aria-label="Filtros">
+            <label className="form-field filter-search">
+              Buscar
+              <input
+                onChange={(event) => changeFilter("search", event.target.value)}
+                placeholder="Descrição ou estabelecimento"
+                type="search"
+                value={filters.search}
+              />
+            </label>
+            <label className="form-field">
+              Mês
+              <select onChange={(event) => changeFilter("month", event.target.value)} value={filters.month}>
+                <option value="">Todos</option>
+                {months.map((month) => <option key={month} value={month}>{formatMonth(month)}</option>)}
+              </select>
+            </label>
+            <label className="form-field">
+              Tipo
+              <select onChange={(event) => changeFilter("type", event.target.value)} value={filters.type}>
+                <option value="">Todos</option>
+                <option value="expense">Despesas</option>
+                <option value="income">Receitas</option>
+                <option value="investment">Investimentos</option>
+              </select>
+            </label>
+            <label className="form-field">
+              Categoria
+              <select onChange={(event) => changeFilter("category", event.target.value)} value={filters.category}>
+                <option value="">Todas</option>
+                {usedCategories.map((item) => <option key={item}>{item}</option>)}
+              </select>
+            </label>
+            <label className="form-field">
+              Conta
+              <select onChange={(event) => changeFilter("accountId", event.target.value)} value={filters.accountId}>
+                <option value="">Todas</option>
+                {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </select>
+            </label>
+          </section>
+
           <section className="transaction-totals" aria-label="Resumo dos lançamentos">
             <article>
               <span>Receitas</span>
               <strong className="income-text">
-                {currencyFormatter.format(incomeTotal)}
+                {formatMoney(incomeTotal)}
               </strong>
             </article>
             <article>
               <span>Despesas</span>
               <strong className="expense-text">
-                {currencyFormatter.format(expenseTotal)}
+                {formatMoney(expenseTotal)}
               </strong>
             </article>
             <article>
-              <span>Saldo do período</span>
-              <strong>{currencyFormatter.format(incomeTotal - expenseTotal)}</strong>
+              <span>Receitas menos despesas</span>
+              <strong>{formatMoney(incomeTotal - expenseTotal)}</strong>
             </article>
           </section>
 
           <section className="transaction-list panel" aria-label="Lista de lançamentos">
             <div className="panel-title-row">
-              <h2>Todos os lançamentos</h2>
-              <span>
-                {transactions.length} {transactions.length === 1 ? "registro" : "registros"}
-              </span>
+              <h2>{hasFilters ? "Lançamentos filtrados" : "Todos os lançamentos"}</h2>
+              <div className="list-actions">
+                <span>{filtered.length} {filtered.length === 1 ? "registro" : "registros"}</span>
+                {hasFilters && <button className="text-button" onClick={clearFilters} type="button">Limpar filtros</button>}
+                {filtered.length > 0 && <button className="text-button" onClick={handleExport} type="button">Exportar CSV</button>}
+              </div>
             </div>
 
-            {transactions.length > 0 ? (
-              transactions.map((transaction) => (
-                <article
-                  className={`transaction-row ${transaction.type}`}
-                  key={transaction.id}
-                >
-                  <div>
-                    <strong>{transaction.description}</strong>
-                    <span>
-                      {transaction.category} · {formatTransactionDate(transaction.date)}
-                      {" · "}
-                      {getAccountName(transaction.accountId, accounts)}
-                    </span>
-                  </div>
-                  <div className="transaction-actions">
-                    <strong className={getValueClass(transaction.type)}>
-                      {transaction.type === "income" ? "+ " : "− "}
-                      {currencyFormatter.format(transaction.value)}
-                    </strong>
-                    <button className="edit-button" onClick={() => handleEditClick(transaction)} type="button">
-                      Editar
-                    </button>
-                    <button className="delete-button" onClick={() => handleDeleteClick(transaction)} type="button">
-                      Excluir
-                    </button>
-                  </div>
-                </article>
-              ))
-            ) : (
-              <p className="empty-message">Nenhum lançamento cadastrado.</p>
+            {listError && <p className="form-submit-error" role="alert">{listError}</p>}
+
+            {days.map((day) => (
+              <section className="transaction-day" key={day.date ?? "none"}>
+                <h3>{formatDate(day.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</h3>
+                {day.items.map((transaction) => (
+                  <TransactionItem
+                    accountName={accountNames.get(transaction.accountId)}
+                    key={transaction.id}
+                    showDate={false}
+                    transaction={transaction}
+                  >
+                    {transaction.classification === "ordinary" && (
+                      <button className="edit-button" onClick={() => handleEditClick(transaction)} type="button">Editar</button>
+                    )}
+                    {/* O que veio do banco voltaria na próxima importação, então sai só do orçamento. */}
+                    {!transaction.externalId ? (
+                      <button className="delete-button" onClick={() => handleDeleteClick(transaction)} type="button">Excluir</button>
+                    ) : transaction.classification === "ordinary" && (
+                      <button className="text-button" onClick={() => handleIgnore(transaction)} type="button">
+                        {transaction.ignored ? "Voltar a contar" : "Desconsiderar"}
+                      </button>
+                    )}
+                  </TransactionItem>
+                ))}
+              </section>
+            ))}
+
+            {filtered.length === 0 && (
+              <p className="empty-message">
+                {hasFilters ? "Nenhum lançamento com esses filtros." : "Nenhum lançamento cadastrado."}
+              </p>
+            )}
+            {filtered.length > visibleCount && (
+              <button className="secondary-button show-more" onClick={() => setVisibleCount(visibleCount + pageSize)} type="button">
+                Mostrar mais
+              </button>
             )}
           </section>
         </>

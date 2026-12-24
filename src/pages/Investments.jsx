@@ -1,10 +1,35 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import PerformanceSummary from "../components/PerformanceSummary";
+import WealthChart from "../components/WealthChart";
+import PortfolioOverview from "../components/PortfolioOverview";
+import PortfolioReturns from "../components/PortfolioReturns";
+import PortfolioBenchmarks from "../components/PortfolioBenchmarks";
+import PortfolioGoals from "../components/PortfolioGoals";
+import PortfolioPlanning from "../components/PortfolioPlanning";
+import { readPortfolioGoals, savePortfolioGoals } from "../lib/portfolioGoals";
+import { buildPortfolioReturns } from "../lib/portfolioReturns";
+import { PaymentHistory, WealthHistory } from "../components/PortfolioHistory";
+import { guessType } from "../lib/b3Import";
+import { summarizePayments } from "../lib/portfolioHistory";
+import { usePortfolioHistory } from "../lib/usePortfolioHistory";
+import { buildPortfolio, getAvailableQuantity } from "../lib/investmentPortfolio";
+import { buildDividends, projectYearlyIncome } from "../lib/dividendForecast";
+import { buildPerformance, getAssetResult } from "../lib/portfolioPerformance";
 import CollapsibleSection from "../components/CollapsibleSection";
 import ConfirmDialog from "../components/ConfirmDialog";
+import InvestmentImport from "../components/InvestmentImport";
 import FixedIncomeSection from "../components/FixedIncomeSection";
 
-const investmentTypes = ["Ações", "Fundos imobiliários", "ETFs", "Outros"];
+const investmentTypes = ["Ações", "Fundos imobiliários", "ETFs", "Criptomoedas", "Outros"];
+const entryTypes = [
+  ["Ações", "Ações"], ["Fundos imobiliários", "FIIs"], ["ETFs", "ETFs"], ["Criptomoedas", "Criptomoedas"],
+  ["treasury", "Tesouro Direto"], ["fixed", "Renda fixa"], ["Outros", "Outros"],
+];
+const tickerExamples = { "Ações": "Ex.: PETR4", "Fundos imobiliários": "Ex.: HGLG11", ETFs: "Ex.: IVVB11", Criptomoedas: "Ex.: BTC, ETH ou SOL", Outros: "Ex.: AAPL34" };
 const currencyFormatter = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+const smallPriceFormatter = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumSignificantDigits: 4 });
+// Moedas que valem frações de centavo apareceriam como R$ 0,00.
+const formatPrice = (value) => (value > 0 && value < 0.1 ? smallPriceFormatter : currencyFormatter).format(value);
 const quantityFormatter = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 8 });
 
 function getToday() {
@@ -24,60 +49,24 @@ function formatQuoteDate(date) {
   }).format(new Date(date));
 }
 
-// Refaz a posição usando todas as compras e vendas na ordem em que aconteceram.
-function calculatePosition(investment, operations, quote) {
-  const assetOperations = operations
-    .filter((operation) => operation.investmentId === investment.id)
-    .sort((first, second) => {
-      const dateOrder = first.operationDate.localeCompare(second.operationDate);
-      return dateOrder || first.createdAt.localeCompare(second.createdAt);
-    });
-  let totalQuantity = 0;
-  let positionCost = 0;
-  let realizedResult = 0;
+const areas = [
+  ["overview", "Visão Geral"], ["positions", "Posições"], ["dividends", "Proventos"],
+  ["wealth", "Patrimônio"], ["returns", "Rentabilidade"], ["operations", "Lançamentos"],
+];
+const planningArea = ["planning", "Metas e simulação"];
+const shareFormatter = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 });
 
-  assetOperations.forEach((operation) => {
-    if (operation.operationType === "buy") {
-      totalQuantity += operation.quantity;
-      positionCost += operation.quantity * operation.unitPrice + operation.fees;
-      return;
-    }
-
-    const averagePrice = totalQuantity > 0 ? positionCost / totalQuantity : 0;
-    const removedCost = averagePrice * operation.quantity;
-    const saleValue = operation.quantity * operation.unitPrice - operation.fees;
-    totalQuantity -= operation.quantity;
-    positionCost -= removedCost;
-    realizedResult += saleValue - removedCost;
-    if (totalQuantity === 0) positionCost = 0;
-  });
-
-  const averagePrice = totalQuantity > 0 ? positionCost / totalQuantity : 0;
-  const currentPrice = quote?.price ?? null;
-  const currentValue = currentPrice === null ? null : totalQuantity * currentPrice;
-  const unrealizedResult = currentValue === null ? 0 : currentValue - positionCost;
-
-  return { ...investment, assetOperations, averagePrice, currentPrice, currentValue, positionCost, realizedResult, totalQuantity, unrealizedResult };
-}
-
-function getAvailableQuantity(position, date) {
-  if (!position) return 0;
-
-  return position.assetOperations
-    .filter((operation) => operation.operationDate <= date)
-    .reduce(
-      (total, operation) => total + (
-        operation.operationType === "buy" ? operation.quantity : -operation.quantity
-      ),
-      0,
-    );
+function sortedBy(items, sortBy, value) {
+  return [...items].sort((a, b) => sortBy === "name"
+    ? a.name.localeCompare(b.name, "pt-BR")
+    : value(b) - value(a));
 }
 
 function leavesNegativeBalance(position, operationToSave, editingId) {
   let balance = 0;
   const operations = [
     ...position.assetOperations.filter((operation) => operation.id !== editingId),
-    operationToSave,
+    ...(operationToSave ? [operationToSave] : []),
   ].sort((first, second) => {
     const dateOrder = first.operationDate.localeCompare(second.operationDate);
     return dateOrder || first.createdAt.localeCompare(second.createdAt);
@@ -87,26 +76,39 @@ function leavesNegativeBalance(position, operationToSave, editingId) {
     balance += operation.operationType === "buy"
       ? operation.quantity
       : -operation.quantity;
+    balance = Number(balance.toFixed(8));
     return balance < 0;
   });
 }
 
-function Investments({ fixedIncomeInvestments, investmentDividends, investmentOperations, investmentQuotes, investments, onAddOperation, onDeleteInvestment, onDeleteOperation, onGetMarketIndicators, onGetQuotes, onRefreshDividends, onSaveFixedIncome, onUpdateOperation }) {
+function Investments({ fixedIncomeInvestments, investmentOperations, investmentQuotes, investments, market, onAddOperation, onDeleteFixedIncome, onDeleteInvestment, onDeleteOperation, onGetMarketIndicators, onFetchBankInvestments, onFindAsset, onImport, onSaveFixedIncome, onUpdateOperation, userId }) {
+  const history = usePortfolioHistory(userId);
+  const today = getToday();
+  const [goals, setGoals] = useState(() => readPortfolioGoals(userId));
+  const [priceTargetMessage, setPriceTargetMessage] = useState(null);
+  const returns = useMemo(() => buildPortfolioReturns(history.data.snapshots, history.data.flows, today),
+    [history.data.snapshots, history.data.flows, today]);
+  const assetLabels = [...new Set([...investments.map((item) => item.ticker), ...fixedIncomeInvestments.map((item) => item.name)])];
   const [showForm, setShowForm] = useState(false);
-  const [entryClass, setEntryClass] = useState("variable");
+  const [importSource, setImportSource] = useState(null);
+  const [area, setArea] = useState("overview");
+  const [classFilter, setClassFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("value");
+  const [historyAssetId, setHistoryAssetId] = useState("");
+  const [historyType, setHistoryType] = useState("all");
+  const [historyStart, setHistoryStart] = useState("");
+  const [historyEnd, setHistoryEnd] = useState("");
+  const [entryType, setEntryType] = useState("Ações");
   const [operationType, setOperationType] = useState("buy");
   const [ticker, setTicker] = useState("");
   const [selectedQuote, setSelectedQuote] = useState(null);
   const [type, setType] = useState("Ações");
   const [quantity, setQuantity] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
-  const [fees, setFees] = useState("");
   const [operationDate, setOperationDate] = useState(getToday());
   const [quoteError, setQuoteError] = useState("");
   const [formError, setFormError] = useState("");
   const [isSearching, setIsSearching] = useState(false);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isRefreshingDividends, setIsRefreshingDividends] = useState(false);
   const [isRefreshingIndicators, setIsRefreshingIndicators] = useState(false);
   const [marketIndicators, setMarketIndicators] = useState([]);
   const [marketDataError, setMarketDataError] = useState("");
@@ -117,47 +119,68 @@ function Investments({ fixedIncomeInvestments, investmentDividends, investmentOp
   const [deleteError, setDeleteError] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const positions = investments.map((investment) => calculatePosition(investment, investmentOperations, investmentQuotes[investment.ticker]));
-  const openPositions = positions.filter((position) => position.totalQuantity > 0);
-  const variableIncomeInvested = openPositions.reduce((total, position) => total + position.positionCost, 0);
-  const variableIncomeCurrent = openPositions.reduce((total, position) => total + (position.currentValue ?? position.positionCost), 0);
-  const fixedIncomeInvested = fixedIncomeInvestments.reduce((total, investment) => total + investment.amountInvested, 0);
-  const fixedIncomeCurrent = fixedIncomeInvestments.reduce((total, investment) => total + (investment.currentAmount ?? investment.amountInvested), 0);
-  const totalInvested = variableIncomeInvested + fixedIncomeInvested;
-  const currentTotal = variableIncomeCurrent + fixedIncomeCurrent;
-  const realizedResult = positions.reduce((total, position) => total + position.realizedResult, 0);
-  const unrealizedResult = openPositions.reduce((total, position) => total + position.unrealizedResult, 0);
-  const fixedIncomeResult = fixedIncomeCurrent - fixedIncomeInvested;
-  const totalReturn = realizedResult + unrealizedResult + fixedIncomeResult;
-  const returnPercentage = totalInvested > 0 ? (totalReturn / totalInvested) * 100 : 0;
+  const { positions, groups, summary } = useMemo(
+    () => buildPortfolio({ investments, investmentOperations, investmentQuotes, fixedIncomeInvestments }),
+    [investments, investmentOperations, investmentQuotes, fixedIncomeInvestments],
+  );
+  const { payments: savedPayments } = history.data;
+  const dividends = useMemo(() => buildDividends({
+    investments, operations: investmentOperations, assets: market.assets, payments: savedPayments, today,
+  }), [investments, investmentOperations, market.assets, savedPayments, today]);
+  const performance = useMemo(() => buildPerformance({
+    positions, fixedIncomeInvestments, assets: market.assets, payments: dividends, today,
+  }), [positions, fixedIncomeInvestments, market.assets, dividends, today]);
+  const income = useMemo(() => summarizePayments(dividends, today), [dividends, today]);
+  const yearlyIncome = useMemo(() => projectYearlyIncome({ positions, assets: market.assets, today }), [positions, market.assets, today]);
+  const positionById = useMemo(() => new Map(positions.map((position) => [position.id, position])), [positions]);
+  const selectedGroup = groups.find((group) => group.key === classFilter);
+  const visibleGroups = selectedGroup ? [selectedGroup] : groups;
+  const scope = selectedGroup ?? summary;
+  const selectedHistoryAsset = positionById.get(historyAssetId);
+  const historyOperations = selectedHistoryAsset
+    ? selectedHistoryAsset.assetOperations.slice().reverse()
+    : investmentOperations;
+  const visibleOperations = historyOperations.filter((operation) =>
+    (historyType === "all" || operation.operationType === historyType) &&
+    (!historyStart || operation.operationDate >= historyStart) &&
+    (!historyEnd || operation.operationDate <= historyEnd));
+  const operationsByMonth = new Map();
+  if (area === "operations") {
+    for (const operation of visibleOperations) {
+      const key = operation.operationDate.slice(0, 7);
+      const month = operationsByMonth.get(key) ?? { buy: 0, sell: 0 };
+      const value = operation.quantity * operation.unitPrice;
+      if (operation.operationType === "buy") month.buy += value;
+      else month.sell += value;
+      operationsByMonth.set(key, month);
+    }
+  }
   const lastQuoteUpdate = Object.values(investmentQuotes)
     .map((quote) => quote.updatedAt)
     .filter(Boolean)
     .sort()
     .at(-1);
-  const dividendEntries = investmentDividends.map((dividend) => {
-    const position = positions.find((item) => item.id === dividend.investmentId);
-    const eligibleQuantity = getAvailableQuantity(position, dividend.eventDate);
-    return {
-      ...dividend,
-      eligibleQuantity,
-      estimatedValue: eligibleQuantity * dividend.amountPerUnit,
-      ticker: position?.ticker,
-    };
-  }).filter((dividend) => dividend.eligibleQuantity > 0);
-  const totalDividends = dividendEntries.reduce(
-    (total, dividend) => total + dividend.estimatedValue,
-    0,
-  );
+  const groupTickers = selectedGroup && new Set(positions.filter((position) => selectedGroup.positions.some((item) => item.type === position.type)).map((position) => position.ticker));
+  const scopeIncome = groupTickers ? summarizePayments(dividends.filter((item) => groupTickers.has(item.assetLabel)), today) : income;
+  const isFixedEntry = ["treasury", "fixed"].includes(entryType) && !editingOperation;
+  const isCrypto = type === "Criptomoedas";
+
+  function pickEntryType(key) {
+    setEntryType(key);
+    if (["treasury", "fixed"].includes(key)) return;
+    setType(key);
+    setSelectedQuote(null);
+    setQuoteError("");
+  }
 
   function resetForm() {
     setOperationType("buy");
     setTicker("");
     setSelectedQuote(null);
     setType("Ações");
+    setEntryType("Ações");
     setQuantity("");
     setUnitPrice("");
-    setFees("");
     setOperationDate(getToday());
     setQuoteError("");
     setFormError("");
@@ -177,29 +200,25 @@ function Investments({ fixedIncomeInvestments, investmentDividends, investmentOp
     setQuoteError("");
     setSelectedQuote(null);
     const existingInvestment = investments.find((investment) => investment.ticker === normalizedTicker);
-    const result = await onGetQuotes([normalizedTicker]);
+    const { error, quote } = await onFindAsset(normalizedTicker, existingInvestment?.type ?? type);
 
-    if (result.error || result.quotes.length === 0) {
-      setQuoteError(result.error ?? "Ticker não encontrado na brapi.");
+    if (!quote) {
+      setQuoteError(error);
       setIsSearching(false);
       return;
     }
 
-    const quote = result.quotes[0];
     setSelectedQuote({ ...quote, name: existingInvestment?.name ?? quote.name });
     setTicker(quote.ticker);
-    setType(existingInvestment?.type ?? "Ações");
+    setType(existingInvestment?.type ?? (type === "Ações" ? guessType(quote.ticker, quote.name) : type));
     setUnitPrice(String(quote.price));
     setIsSearching(false);
   }
 
   async function refreshPrices() {
-    if (openPositions.length === 0) return;
-    setIsRefreshing(true);
     setQuoteError("");
-    const result = await onGetQuotes(openPositions.map((position) => position.ticker));
-    if (result.error) setQuoteError(result.error);
-    setIsRefreshing(false);
+    const error = await market.refresh();
+    if (error) setQuoteError(error);
   }
 
   async function refreshIndicators() {
@@ -211,29 +230,12 @@ function Investments({ fixedIncomeInvestments, investmentDividends, investmentOp
     setIsRefreshingIndicators(false);
   }
 
-  async function refreshDividends() {
-    const purchases = investmentOperations.filter(
-      (operation) => operation.operationType === "buy",
-    );
-    if (purchases.length === 0) return;
-
-    const startDate = purchases
-      .map((operation) => operation.operationDate)
-      .sort()[0];
-    const tickers = [...new Set(investments.map((investment) => investment.ticker))];
-
-    setIsRefreshingDividends(true);
-    setMarketDataError("");
-    const result = await onRefreshDividends(tickers, startDate);
-    if (result.error) setMarketDataError(result.error);
-    setIsRefreshingDividends(false);
-  }
-
   function startOperation(position, nextOperationType) {
     setOperationType(nextOperationType);
     setTicker(position.ticker);
     setSelectedQuote({ ticker: position.ticker, name: position.name, price: position.currentPrice });
     setType(position.type);
+    setEntryType(position.type);
     setUnitPrice(position.currentPrice === null ? "" : String(position.currentPrice));
     setShowForm(true);
   }
@@ -249,7 +251,6 @@ function Investments({ fixedIncomeInvestments, investmentDividends, investmentOp
     setType(investment.type);
     setQuantity(String(operation.quantity));
     setUnitPrice(String(operation.unitPrice));
-    setFees(operation.fees ? String(operation.fees) : "");
     setOperationDate(operation.operationDate);
     setQuoteError("");
     setFormError("");
@@ -264,7 +265,7 @@ function Investments({ fixedIncomeInvestments, investmentDividends, investmentOp
       return;
     }
 
-    if (!operationDate || quantity === "" || unitPrice === "" || Number(quantity) <= 0 || Number(unitPrice) <= 0 || Number(fees || 0) < 0) {
+    if (!operationDate || quantity === "" || unitPrice === "" || Number(quantity) <= 0 || Number(unitPrice) <= 0) {
       setFormError("Preencha os valores da operação corretamente.");
       return;
     }
@@ -291,7 +292,7 @@ function Investments({ fixedIncomeInvestments, investmentDividends, investmentOp
     }
 
     setIsSaving(true);
-    const operationData = { fees: Number(fees || 0), name: selectedQuote.name, operationDate, operationType, quantity: Number(quantity), ticker: selectedQuote.ticker, type, unitPrice: Number(unitPrice) };
+    const operationData = { name: selectedQuote.name, operationDate, operationType, quantity: Number(quantity), ticker: selectedQuote.ticker, type, unitPrice: Number(unitPrice) };
     const error = editingOperation
       ? await onUpdateOperation(editingOperation.id, operationData)
       : await onAddOperation(operationData);
@@ -304,6 +305,11 @@ function Investments({ fixedIncomeInvestments, investmentDividends, investmentOp
   }
 
   async function confirmDelete() {
+    const position = operationToDelete && positionById.get(operationToDelete.investmentId);
+    if (operationToDelete?.operationType === "buy" && position && leavesNegativeBalance(position, null, operationToDelete.id)) {
+      setDeleteError("Essa compra não pode ser excluída: uma venda posterior ficaria sem saldo.");
+      return;
+    }
     setIsDeleting(true);
     const error = investmentToDelete
       ? await onDeleteInvestment(investmentToDelete.id)
@@ -324,43 +330,56 @@ function Investments({ fixedIncomeInvestments, investmentDividends, investmentOp
     <section className="investments-page">
       <header className="page-header">
         <div><h1>Investimentos</h1><p>Acompanhe seu patrimônio, preço médio e rentabilidade.</p></div>
-        {!showForm && (
+        {!showForm && !importSource && (
           <div className="investment-header-actions">
-            <button className="secondary-button" disabled={isRefreshing || openPositions.length === 0} onClick={refreshPrices} type="button">{isRefreshing ? "Atualizando..." : "Atualizar preços"}</button>
-            <button className="primary-button" onClick={() => { setEntryClass("variable"); setShowForm(true); }} type="button">+ Registrar compra</button>
+            <button className="secondary-button" onClick={() => setImportSource("bank")} type="button">Trazer do banco</button>
+            <button className="secondary-button" onClick={() => setImportSource("b3")} type="button">Importar da B3</button>
+            <button className="secondary-button" disabled={market.isLoading || summary.count === 0} onClick={refreshPrices} type="button">{market.isLoading ? "Atualizando..." : "Atualizar preços"}</button>
+            <button className="primary-button" onClick={() => setShowForm(true)} type="button">+ Registrar compra</button>
           </div>
         )}
       </header>
 
       {quoteError && !showForm && <p className="data-error" role="alert">{quoteError}</p>}
+      {market.error && !quoteError && !showForm && <p className="data-error" role="alert">{market.error}</p>}
       {marketDataError && !showForm && <p className="data-error" role="alert">{marketDataError}</p>}
 
-      {showForm ? (
+      {importSource ? (
+        <InvestmentImport
+          fixedIncomeInvestments={fixedIncomeInvestments}
+          history={history}
+          investmentOperations={investmentOperations}
+          investments={investments}
+          onClose={() => setImportSource(null)}
+          onFetchBank={onFetchBankInvestments}
+          onImport={onImport}
+          source={importSource}
+        />
+      ) : showForm ? (
         <section className="investment-entry panel">
-          <div className="investment-entry-choice">
+          {!isSale && !editingOperation && <div className="investment-entry-choice">
             <span>Tipo de investimento</span>
-            <div className="investment-entry-tabs" role="tablist" aria-label="Tipo de investimento">
-              <button aria-selected={entryClass === "variable"} className={entryClass === "variable" ? "entry-tab active" : "entry-tab"} onClick={() => setEntryClass("variable")} role="tab" type="button">Renda variável</button>
-              <button aria-selected={entryClass === "fixed"} className={entryClass === "fixed" ? "entry-tab active" : "entry-tab"} onClick={() => setEntryClass("fixed")} role="tab" type="button">Renda fixa</button>
+            <div className="investment-type-picker" role="group" aria-label="Tipo de investimento">
+              {entryTypes.map(([key, label]) => <button key={key} aria-pressed={entryType === key} className={entryType === key ? "entry-tab active" : "entry-tab"} onClick={() => pickEntryType(key)} type="button">{label}</button>)}
             </div>
-          </div>
-          <div className="form-heading"><h2>Registrar compra</h2><p>{entryClass === "fixed" ? "Informe os dados da sua aplicação em Tesouro ou renda fixa." : "Busque o ticker e informe os dados reais da operação."}</p></div>
-          {entryClass === "fixed" ? (
-            <FixedIncomeSection embedded onCancelEntry={closeForm} onSave={onSaveFixedIncome} />
+          </div>}
+          {isFixedEntry && <div className="form-heading"><h2>Registrar compra</h2><p>{entryType === "treasury" ? "Escolha o título e informe quanto aplicou. O valor atual segue o preço oficial do Tesouro." : "Informe os dados da aplicação. O valor atual é calculado pelo CDI, pelo IPCA ou pela taxa fixa."}</p></div>}
+          {isFixedEntry ? (
+            <FixedIncomeSection key={entryType} embedded isTreasury={entryType === "treasury"} onCancelEntry={closeForm} onSave={onSaveFixedIncome} />
           ) : (
         <form className="investment-form" noValidate onSubmit={handleSubmit}>
           <div className="form-heading"><h2>{editingOperation ? "Editar" : "Registrar"} {isSale ? "venda" : "compra"}</h2><p>Informe os dados reais da sua operação.</p></div>
 
-          <label className="form-field investment-ticker-field" htmlFor="investment-ticker">Ticker *
+          <label className="form-field investment-ticker-field" htmlFor="investment-ticker">{isCrypto ? "Sigla da moeda" : "Código do ativo"} *
             <div>
-              <input disabled={isSale || Boolean(editingOperation)} id="investment-ticker" maxLength="12" onChange={(event) => { setTicker(event.target.value.toUpperCase()); setSelectedQuote(null); }} placeholder="Ex.: PETR4" required type="text" value={ticker} />
+              <input disabled={isSale || Boolean(editingOperation)} id="investment-ticker" maxLength="12" onChange={(event) => { setTicker(event.target.value.toUpperCase()); setSelectedQuote(null); }} placeholder={tickerExamples[type] ?? "Ex.: PETR4"} required type="text" value={ticker} />
               {!isSale && !editingOperation && <button className="secondary-button" disabled={isSearching} onClick={searchTicker} type="button">{isSearching ? "Buscando..." : "Buscar"}</button>}
             </div>
             {quoteError && <span className="form-error">{quoteError}</span>}
           </label>
 
           <div className="investment-quote-preview">
-            {selectedQuote ? <><strong>{selectedQuote.name}</strong><span>{selectedQuote.ticker} · Cotação: {selectedQuote.price === null ? "não atualizada" : currencyFormatter.format(selectedQuote.price)}</span></> : <span>Busque um ticker para confirmar o ativo e a cotação.</span>}
+            {selectedQuote ? <><strong>{selectedQuote.name}</strong><span>{selectedQuote.ticker} · Cotação: {selectedQuote.price === null ? "não atualizada" : formatPrice(selectedQuote.price)}</span></> : <span>Busque o código para confirmar o ativo e trazer o preço de agora.</span>}
           </div>
 
           <label className="form-field" htmlFor="investment-type">Tipo *
@@ -375,9 +394,8 @@ function Investments({ fixedIncomeInvestments, investmentDividends, investmentOp
           <label className="form-field" htmlFor="investment-date">Data da {isSale ? "venda" : "compra"} *
             <input id="investment-date" onChange={(event) => setOperationDate(event.target.value)} required type="date" value={operationDate} />
           </label>
-          <label className="form-field" htmlFor="investment-fees">Taxas
-            <input id="investment-fees" min="0" onChange={(event) => setFees(event.target.value)} placeholder="0,00" step="0.01" type="number" value={fees} />
-          </label>
+
+          {Number(quantity) > 0 && Number(unitPrice) > 0 && <p className="form-field-wide">Total da {isSale ? "venda" : "compra"}: <strong>{currencyFormatter.format(Number(quantity) * Number(unitPrice))}</strong></p>}
 
           <div className="form-actions">
             {formError && <span className="form-submit-error">{formError}</span>}
@@ -389,12 +407,37 @@ function Investments({ fixedIncomeInvestments, investmentDividends, investmentOp
         </section>
       ) : (
         <>
-          <section className="investment-totals" aria-label="Resumo dos investimentos">
-            <article><span>Custo da posição</span><strong>{currencyFormatter.format(totalInvested)}</strong></article>
-            <article><span>Patrimônio atual</span><strong>{currencyFormatter.format(currentTotal)}</strong></article>
-            <article><span>Resultado total</span><strong className={totalReturn < 0 ? "expense-text" : "income-text"}>{currencyFormatter.format(totalReturn)}</strong><small className={totalReturn < 0 ? "expense-text" : "income-text"}>Vendas: {currencyFormatter.format(realizedResult)} · Carteira: {returnPercentage.toFixed(2)}%</small></article>
-          </section>
+          <nav className="investment-subnav" aria-label="Áreas de investimentos">
+            {[...areas, planningArea].map(([key, label]) => (
+              <button key={key} className={area === key ? "entry-tab active" : "entry-tab"} aria-current={area === key ? "page" : undefined} type="button" onClick={() => { setArea(key); if (key === "operations") setHistoryAssetId(""); }}>{label}</button>
+            ))}
+          </nav>
+          {["overview", "positions", "wealth"].includes(area) && (
+            <div className="portfolio-filters">
+              <label className="form-field" htmlFor="portfolio-class">Classe
+                <select id="portfolio-class" value={selectedGroup?.key ?? "all"} onChange={(event) => setClassFilter(event.target.value)}>
+                  <option value="all">Todas as classes</option>
+                  {groups.map((group) => <option key={group.key} value={group.key}>{group.label}</option>)}
+                </select>
+              </label>
+              {area === "positions" && <label className="form-field" htmlFor="portfolio-sort">Ordenar por
+                <select id="portfolio-sort" value={sortBy} onChange={(event) => setSortBy(event.target.value)}>
+                  <option value="value">Maior saldo</option><option value="name">Nome</option>
+                </select>
+              </label>}
+            </div>
+          )}
 
+          {area === "overview" && <>
+            <PortfolioOverview scope={scope} groups={visibleGroups} income={scopeIncome} performance={selectedGroup ? null : performance} />
+            {!selectedGroup && <WealthChart months={performance.months} />}
+          </>}
+          {area === "returns" && <>
+            <PerformanceSummary performance={performance} />
+            <PortfolioBenchmarks returns={performance} />
+            {returns.snapshotCount > 0 && <CollapsibleSection className="market-indicators" description="Cálculo pelos saldos registrados à mão." title="Rentabilidade pelos saldos registrados">
+              <PortfolioReturns returns={returns} summary={summary} loading={history.loading} error={history.error} onRetry={history.retry} onOpenWealth={() => setArea("wealth")} />
+            </CollapsibleSection>}
           <CollapsibleSection
             actions={<button className="secondary-button" disabled={isRefreshingIndicators} onClick={refreshIndicators} type="button">{isRefreshingIndicators ? "Atualizando..." : "Atualizar indicadores"}</button>}
             className="market-indicators"
@@ -410,66 +453,138 @@ function Investments({ fixedIncomeInvestments, investmentDividends, investmentOp
               </div>
             ) : <p className="empty-message">Clique em atualizar para consultar Selic, CDI e IPCA.</p>}
           </CollapsibleSection>
+          </>}
+          {area === "dividends" && <>
+          <PaymentHistory history={history} payments={dividends} yearlyIncome={yearlyIncome} today={today} assetLabels={assetLabels} incomeGoal={goals.income} />
+          </>}
+          {area === "wealth" && <>
+            <PortfolioOverview scope={scope} groups={visibleGroups} allocationOnly />
+            <WealthChart months={performance.months} />
+            <CollapsibleSection className="market-indicators" description="Opcional. O gráfico acima já é calculado pelas suas compras." title="Saldos e aportes registrados à mão">
+              <WealthHistory history={history} today={today} isFiltered={!!selectedGroup} />
+            </CollapsibleSection>
+          </>}
 
-          <CollapsibleSection
-            actions={<button className="secondary-button" disabled={isRefreshingDividends || investmentOperations.length === 0} onClick={refreshDividends} type="button">{isRefreshingDividends ? "Atualizando..." : "Atualizar dividendos"}</button>}
-            className="investment-dividends"
-            description="Proventos estimados conforme sua posição em cada data."
-            meta={currencyFormatter.format(totalDividends)}
-            title="Dividendos"
-          >
-            <div className="dividend-summary"><span>Total estimado</span><strong>{currencyFormatter.format(totalDividends)}</strong></div>
-            {dividendEntries.length > 0 ? (
-              <div className="dividend-list">
-                {dividendEntries.map((dividend) => (
-                  <div className="dividend-row" key={dividend.id}>
-                    <div><strong>{dividend.ticker}</strong><span>{formatDate(dividend.eventDate)} · {quantityFormatter.format(dividend.eligibleQuantity)} unidades</span></div>
-                    <div><strong>{currencyFormatter.format(dividend.estimatedValue)}</strong><span>{currencyFormatter.format(dividend.amountPerUnit)} por unidade</span></div>
-                  </div>
-                ))}
-              </div>
-            ) : <p className="empty-message">Nenhum dividendo encontrado para sua posição.</p>}
-            <p className="dividend-disclaimer">Estimativa baseada em dados do Yahoo Finance. Confirme os valores líquidos no extrato da corretora.</p>
-          </CollapsibleSection>
-
-          <CollapsibleSection
-            className="investment-list"
-            defaultOpen
-            description={`Cotações atualizadas manualmente.${lastQuoteUpdate ? ` Última atualização: ${formatQuoteDate(lastQuoteUpdate)}.` : ""}`}
-            meta={`${openPositions.length} ${openPositions.length === 1 ? "ativo" : "ativos"}`}
-            title="Sua carteira"
-          >
-            {openPositions.length > 0 ? (
+          {area === "positions" && (
+            <section className="panel portfolio-positions" aria-label="Sua carteira">
+              <h2>Sua carteira</h2>
+              <p>Os preços se atualizam sozinhos ao abrir o app.{lastQuoteUpdate && ` Última atualização: ${formatQuoteDate(lastQuoteUpdate)}.`}</p>
+              {visibleGroups.filter((group) => group.count > 0).map((group) => (
+                <section key={group.key} className="portfolio-class">
+                  <h3>{group.label} · {group.count} {group.count === 1 ? "posição" : "posições"}</h3>
+                  <dl className="portfolio-class-totals">
+                    <div><dt>Aplicado</dt><dd>{currencyFormatter.format(group.cost)}</dd></div>
+                    <div><dt>{group.hasMissingValues ? "Saldo estimado" : "Saldo atual"}</dt><dd>{currencyFormatter.format(group.currentValue)}</dd></div>
+                    <div><dt>{group.hasMissingValues ? "Resultado parcial" : "Resultado em aberto"}</dt><dd>{group.openResult == null ? "Indisponível" : currencyFormatter.format(group.openResult)}</dd></div>
+                    <div><dt>Retorno sobre custo</dt><dd>{!group.hasMissingValues && group.cost > 0 ? shareFormatter.format(group.openResult / group.cost) : "Indisponível"}</dd></div>
+                    <div><dt>{summary.hasMissingValues ? "Participação estimada" : "Participação na carteira"}</dt><dd>{summary.currentValue > 0 ? shareFormatter.format(group.currentValue / summary.currentValue) : "Indisponível"}</dd></div>
+                    {goals.targets?.[group.key] != null && <div><dt>Participação ideal</dt><dd>{shareFormatter.format(goals.targets[group.key] / 100)}{summary.currentValue > 0 && (() => {
+                      const difference = group.currentValue / summary.currentValue * 100 - goals.targets[group.key];
+                      return Math.abs(difference) < 0.01 ? " · na meta" : ` · ${Math.abs(difference).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} p.p. ${difference > 0 ? "acima" : "abaixo"}`;
+                    })()}</dd></div>}
+                  </dl>
+                  {group.positions.length > 0 && (
               <div className="investment-cards">
-                {openPositions.map((position) => {
+                {sortedBy(group.positions, sortBy, (item) => item.currentValue ?? item.positionCost).map((position) => {
                   const percentage = position.positionCost > 0 ? (position.unrealizedResult / position.positionCost) * 100 : 0;
+                  const priceTarget = goals.priceTargets?.[position.id];
+                  const result = getAssetResult(position, dividends, today);
                   return (
                     <article className="investment-card" key={position.id}>
                       <div className="investment-card-heading"><div><span>{position.type}</span><h3>{position.name}</h3><small>{position.ticker}</small></div><strong>{position.currentValue === null ? "Preço não atualizado" : currencyFormatter.format(position.currentValue)}</strong></div>
-                      <div className="investment-details"><span>Quantidade <strong>{quantityFormatter.format(position.totalQuantity)}</strong></span><span>Preço médio <strong>{currencyFormatter.format(position.averagePrice)}</strong></span><span>Preço atual <strong>{position.currentPrice === null ? "—" : currencyFormatter.format(position.currentPrice)}</strong></span></div>
+                      <div className="investment-details"><span>Quantidade <strong>{quantityFormatter.format(position.totalQuantity)}</strong></span><span>Preço médio <strong>{formatPrice(position.averagePrice)}</strong></span><span>Preço atual <strong>{position.currentPrice === null ? "—" : formatPrice(position.currentPrice)}</strong></span><span>Proventos recebidos<strong>{currencyFormatter.format(result.dividends)}</strong></span><span>Rentabilidade com proventos<strong className={result.profitability === null ? "" : result.profitability < 0 ? "expense-text" : "income-text"}>{result.profitability === null ? "—" : shareFormatter.format(result.profitability)}</strong></span><span>Participação {summary.hasMissingValues ? "estimada" : "na carteira"}<strong>{summary.currentValue > 0 ? shareFormatter.format((position.currentValue ?? position.positionCost) / summary.currentValue) : "Indisponível"}</strong></span></div>
                       <div className="investment-card-footer"><span className={position.unrealizedResult < 0 ? "expense-text" : "income-text"}>{position.currentPrice === null ? "Atualize para calcular o resultado" : `${currencyFormatter.format(position.unrealizedResult)} (${percentage.toFixed(2)}%)`}</span><div><button className="portfolio-action portfolio-buy" onClick={() => startOperation(position, "buy")} type="button">+ Compra</button><button className="portfolio-action portfolio-sell" onClick={() => startOperation(position, "sell")} type="button">Venda</button><button className="portfolio-action portfolio-delete" onClick={() => { setInvestmentToDelete(position); setDeleteError(""); }} type="button">Excluir</button></div></div>
+                      <button className="text-button" type="button" onClick={() => { setHistoryAssetId(position.id); setHistoryType("all"); setHistoryStart(""); setHistoryEnd(""); setArea("operations"); }}>Ver histórico de {position.ticker}</button>
+                      <details>
+                        <summary>Detalhes e preço-alvo{priceTarget != null ? ` · ${currencyFormatter.format(priceTarget)}` : ""}</summary>
+                        <dl className="portfolio-class-totals">
+                          <div><dt>Variação da cotação sobre o preço médio</dt><dd>{position.currentPrice != null && position.averagePrice > 0 ? shareFormatter.format(position.currentPrice / position.averagePrice - 1) : "Indisponível"}</dd></div>
+                          <div><dt>Resultado realizado em vendas</dt><dd>{currencyFormatter.format(position.realizedResult)}</dd></div>
+                          <div><dt>Proventos de 12 meses sobre o custo</dt><dd>{result.yieldOnCost === null ? "—" : shareFormatter.format(result.yieldOnCost)}</dd></div>
+                        </dl>
+                        <form className="portfolio-record-form" onSubmit={(event) => {
+                          event.preventDefault();
+                          const raw = new FormData(event.currentTarget).get("target");
+                          const next = { ...goals, priceTargets: { ...goals.priceTargets } };
+                          if (raw === "") delete next.priceTargets[position.id];
+                          else next.priceTargets[position.id] = Number(raw);
+                          try {
+                            savePortfolioGoals(userId, next);
+                            setGoals(next);
+                            setPriceTargetMessage({ id: position.id, text: raw === "" ? "Preço-alvo removido." : "Preço-alvo salvo neste navegador." });
+                          } catch {
+                            setPriceTargetMessage({ id: position.id, error: true, text: "Não foi possível salvar neste navegador." });
+                          }
+                        }}>
+                          <label className="form-field">Preço-alvo (R$)<input name="target" type="number" min="0.01" step="0.01" defaultValue={priceTarget ?? ""} /></label>
+                          <button className="secondary-button" type="submit">Salvar preço-alvo</button>
+                        </form>
+                        {priceTargetMessage?.id === position.id && <p role={priceTargetMessage.error ? "alert" : "status"}>{priceTargetMessage.text}</p>}
+                      </details>
                     </article>
                   );
                 })}
               </div>
-            ) : <p className="empty-message">Nenhum ativo com posição aberta.</p>}
-          </CollapsibleSection>
+            )}
+            {group.fixedIncomeInvestments.length > 0 && (
+              <FixedIncomeSection headingId={`fixed-income-${group.key}`} title={group.label} investments={sortedBy(group.fixedIncomeInvestments, sortBy, (item) => item.currentAmount ?? item.amountInvested)} onDelete={onDeleteFixedIncome} onSave={onSaveFixedIncome} />
+            )}
+                </section>
+              ))}
+              {scope.count === 0 && <p className="empty-message">Nenhuma posição aberta para a seleção.</p>}
+            </section>
+          )}
 
-          {investmentOperations.length > 0 && (
+          {area === "planning" && <>
+            <PortfolioGoals goals={goals} summary={summary}
+              historyAvailable={!history.loading && !history.error}
+              monthlyIncome={income.monthTotal}
+              monthlyDeposits={history.data.flows.reduce((total, flow) => flow.type === "deposit" && flow.date <= today && flow.date.slice(0, 7) === today.slice(0, 7) ? total + flow.amount : total, 0)}
+              onSave={(next) => { savePortfolioGoals(userId, next); setGoals(next); }} />
+            <PortfolioPlanning positions={positions} groups={groups} summary={summary} targets={goals.targets} />
+          </>}
+          {area === "operations" && <>
+            <div className="portfolio-filters">
+              <button className="secondary-button" type="button" onClick={() => setArea("dividends")}>Gerenciar proventos</button>
+              <button className="secondary-button" type="button" onClick={() => setArea("wealth")}>Gerenciar aportes e retiradas</button>
+            </div>
+            <div className="portfolio-filters">
+            <label className="form-field portfolio-history-filter" htmlFor="portfolio-history-asset">Ativo
+              <select id="portfolio-history-asset" value={selectedHistoryAsset?.id ?? ""} onChange={(event) => setHistoryAssetId(event.target.value)}>
+                <option value="">Todos os ativos</option>
+                {positions.map((position) => <option key={position.id} value={position.id}>{position.ticker} · {position.name}</option>)}
+              </select>
+            </label>
+            <label className="form-field">Operação<select value={historyType} onChange={(event) => setHistoryType(event.target.value)}><option value="all">Todas</option><option value="buy">Compra</option><option value="sell">Venda</option></select></label>
+            <label className="form-field">De<input type="date" value={historyStart} onChange={(event) => setHistoryStart(event.target.value)} /></label>
+            <label className="form-field">Até<input type="date" value={historyEnd} onChange={(event) => setHistoryEnd(event.target.value)} /></label>
+            </div>
+            {historyStart && historyEnd && historyStart > historyEnd && <p role="alert">A data inicial deve ser anterior ou igual à final.</p>}
+            {operationsByMonth.size > 0 && <section className="panel portfolio-history-panel">
+              <h2>Compras e vendas por mês</h2><p>Valores sem taxas. Essas operações não representam aportes ou retiradas.</p>
+              <div className="portfolio-table-scroll"><table className="portfolio-return-table">
+                <thead><tr><th scope="col">Mês</th><th scope="col">Compras</th><th scope="col">Vendas</th></tr></thead>
+                <tbody>{[...operationsByMonth].sort(([a], [b]) => b.localeCompare(a)).map(([key, month]) => <tr key={key}><th scope="row">{key.split("-").reverse().join("/")}</th><td>{currencyFormatter.format(month.buy)}</td><td>{currencyFormatter.format(month.sell)}</td></tr>)}</tbody>
+              </table></div>
+            </section>}
+          {visibleOperations.length > 0 && (
             <CollapsibleSection
               className="investment-history"
+              defaultOpen
               description="Compras e vendas registradas na carteira."
-              meta={`${investmentOperations.length} operações`}
+              meta={`${visibleOperations.length} operações`}
               title="Histórico de operações"
             >
-              {investmentOperations.map((operation) => {
-                const investment = investments.find((item) => item.id === operation.investmentId);
+              {visibleOperations.map((operation) => {
+                const investment = positionById.get(operation.investmentId);
                 const isOperationSale = operation.operationType === "sell";
-                const operationValue = operation.quantity * operation.unitPrice + (isOperationSale ? -operation.fees : operation.fees);
+                const operationValue = operation.quantity * operation.unitPrice;
                 return <div className="investment-operation" key={operation.id}><div><strong>{investment?.ticker} · {isOperationSale ? "Venda" : "Compra"}</strong><span>{quantityFormatter.format(operation.quantity)} unidades · {formatDate(operation.operationDate)}</span></div><div><strong className={isOperationSale ? "income-text" : ""}>{currencyFormatter.format(operationValue)}</strong><button className="edit-button" onClick={() => startEditing(operation)} type="button">Editar</button><button className="delete-button" onClick={() => { setOperationToDelete(operation); setDeleteError(""); }} type="button">Excluir</button></div></div>;
               })}
             </CollapsibleSection>
           )}
+            {visibleOperations.length === 0 && <p className="empty-message">Nenhuma compra ou venda para a seleção.</p>}
+          </>}
         </>
       )}
 

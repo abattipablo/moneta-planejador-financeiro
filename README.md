@@ -14,18 +14,27 @@ O projeto permite registrar receitas, despesas e investimentos, acompanhar o res
 
 ## Funcionalidades atuais
 
-- Visão Geral com filtros de período, categoria e tipo.
+- Gastos do banco e dos cartões importados pelo Open Finance ([como ativar](OPEN_FINANCE.md)).
+- Visão Geral com patrimônio, comparação com o mês anterior e próximos vencimentos.
+- Lançamentos com busca, filtros por mês, tipo, categoria e conta, e exportação em CSV.
+- Recorrências encontradas automaticamente, com aviso quando uma cobrança sobe de preço.
 - Resumo de receitas, despesas, saldo e taxa de economia.
-- Gráfico de fluxo do período e despesas por categoria.
+- Gráfico mensal de receitas e despesas e despesas por categoria.
 - Cadastro, edição e exclusão de lançamentos.
 - Cadastro de contas e vínculo dos lançamentos com uma conta.
-- Orçamentos mensais por categoria.
-- Metas financeiras com valor guardado, prazo e progresso.
+- Orçamentos mensais por categoria, com alerta a partir de 80% e cópia do mês anterior.
+- Metas financeiras com valor guardado, prazo, progresso e quanto guardar por mês.
 - Carteira de investimentos calculada a partir do histórico de compras e vendas.
+- Cadastro e gestão de Tesouro Direto e outros títulos de renda fixa, com valor atual informado manualmente.
+- Alocação por classe e resultado das posições abertas separado do resultado em vendas.
 - Consulta manual de cotações pela brapi para economizar requisições.
 - Cálculo de preço médio, posição atual e resultado realizado nas vendas.
 - Indicadores de Selic e CDI consultados no Banco Central e IPCA consultado no IBGE.
 - Histórico de dividendos estimados conforme a posição em cada data.
+- Registro de proventos anunciados e recebidos, separado das estimativas importadas.
+- Histórico de saldos e fluxos externos da carteira, com evolução baseada nas datas registradas.
+- Rentabilidade encadeada e comparação mensal com CDI, IPCA, Ibovespa e IFIX, quando há dados para o mesmo período.
+- Metas de patrimônio, aportes e renda passiva, alocação ideal, concentração e simulador de aportes sem gravar operações.
 - Data no formato brasileiro (`dd/mm/aaaa`).
 - Tipos de lançamento: receita, despesa e investimento.
 - Login e dados separados por usuário com Supabase.
@@ -39,9 +48,26 @@ npm install
 npm run dev
 ```
 
+Para conferir lint, testes e build de uma vez, use `npm run check` (Node.js 24).
+
 As funções que consultam cotações, indicadores e dividendos estão em `supabase/functions`. O token da brapi deve ser salvo apenas como segredo `BRAPI_TOKEN` no Supabase e nunca no código do navegador.
+
+### Investimentos: preços, proventos e rentabilidade
+
+1. Execute `supabase/migrations/20261223210000_allow_any_asset.sql` no SQL Editor (libera criptomoedas e o percentual do CDI).
+2. Publique a função: `npx supabase functions deploy market-data --use-api --project-ref SEU_PROJETO`.
+
+O app consulta o mercado ao abrir, no máximo a cada seis horas. Fontes: Yahoo Finance (preços e proventos), brapi (data de pagamento, se o plano liberar), Binance (cripto), Tesouro Transparente e Banco Central. Os proventos usam a quantidade na data-com e são calculados na tela, sem gravar nada; os confirmados pelo banco substituem o cálculo. A rentabilidade usa Dietz modificado por mês, encadeado.
+
+Para habilitar os registros de Proventos e Patrimônio, aplique a migração `supabase/migrations/20261113024112_create_portfolio_history.sql` ao projeto Supabase do app. As tabelas do histórico são separadas das estimativas importadas e usam políticas de acesso por usuário.
+
+Em Patrimônio, informe saldos totais de fim do dia (incluindo o caixa) e registre apenas aportes e retiradas externas. A diferença após os fluxos usa o primeiro saldo como base e considera somente os fluxos registrados depois dessa data. Não é um percentual de rentabilidade.
+
+Em Rentabilidade, o retorno encadeado assume fluxos no fechamento: para cada intervalo, divide-se o saldo final menos o fluxo líquido daquele dia pelo saldo inicial. Os fatores são multiplicados. Se faltar saldo na data de algum fluxo ou nos limites do período, o retorno daquele período fica indisponível. Proventos mantidos no caixa já estão no saldo; não os registre como aporte.
+
+O comparativo mensal consulta a Edge Function `benchmark-data` sob demanda; publique-a no mesmo projeto Supabase do app. As metas e premissas de projeção ficam neste navegador, separadas por usuário.
 
 ## Próximos passos
 
-- Adicionar moedas, criptomoedas, Tesouro Direto e gráficos da carteira.
-- Melhorar os gráficos e os indicadores da Visão Geral.
+- Ampliar o cadastro de metadados por ativo para exposição por setor e país e indicadores que exigem dados adicionais.
+- Adicionar moedas e criptomoedas.

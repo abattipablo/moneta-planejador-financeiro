@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { getAssets, getRates, getTreasury, readAssets, readBonds, readStart } from "./sources.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -90,53 +91,6 @@ async function getMacroIndicators() {
   };
 }
 
-async function getYahooDividends(tickers: string[], startDate?: string) {
-  const start = startDate
-    ? Math.floor(new Date(`${startDate}T00:00:00Z`).getTime() / 1000)
-    : Math.floor(new Date("2000-01-01T00:00:00Z").getTime() / 1000);
-  const end = Math.floor(Date.now() / 1000) + 86400;
-  const events = [];
-  const errors = [];
-
-  for (const ticker of tickers) {
-    const yahooTicker = `${ticker}.SA`;
-    const url = new URL(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(yahooTicker)}`);
-    url.searchParams.set("period1", String(start));
-    url.searchParams.set("period2", String(end));
-    url.searchParams.set("interval", "1d");
-    url.searchParams.set("events", "div");
-
-    const response = await fetch(url, {
-      headers: { "User-Agent": "Mozilla/5.0 Moneta/1.0" },
-    });
-
-    if (!response.ok) {
-      errors.push({ ticker, message: "Não foi possível consultar os dividendos." });
-      continue;
-    }
-
-    const data = await response.json();
-    const result = data.chart?.result?.[0];
-    const dividends = Object.values(result?.events?.dividends ?? {}) as Array<{
-      amount: number;
-      date: number;
-    }>;
-
-    dividends.forEach((dividend) => {
-      const eventDate = new Date(dividend.date * 1000).toISOString().slice(0, 10);
-      events.push({
-        externalId: `yahoo-${ticker}-${dividend.date}`,
-        ticker,
-        eventDate,
-        amountPerUnit: Number(dividend.amount),
-        source: "Yahoo Finance",
-      });
-    });
-  }
-
-  return { events, errors, updatedAt: new Date().toISOString() };
-}
-
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return jsonResponse({ error: "Método não permitido." }, 405);
@@ -148,17 +102,14 @@ Deno.serve(async (request) => {
       return jsonResponse(await getMacroIndicators());
     }
 
-    if (body.action === "dividends") {
-      const tickers = [...new Set(
-        (Array.isArray(body.tickers) ? body.tickers : [])
-          .filter((ticker): ticker is string => typeof ticker === "string")
-          .map((ticker) => ticker.trim().toUpperCase())
-          .filter((ticker) => /^[A-Z0-9]{4,12}$/.test(ticker)),
-      )].slice(0, 20);
-
-      if (tickers.length === 0) return jsonResponse({ error: "Informe ao menos um ticker válido." }, 400);
-      return jsonResponse(await getYahooDividends(tickers, body.startDate));
+    if (body.action === "assets") {
+      const assets = readAssets(body.assets);
+      if (assets.length === 0) return jsonResponse({ error: "Informe ao menos um ativo válido." }, 400);
+      return jsonResponse(await getAssets(fetch, Deno.env.get("BRAPI_TOKEN"), assets, readStart(body.startDate)));
     }
+
+    if (body.action === "treasury") return jsonResponse(await getTreasury(fetch, readBonds(body.bonds)));
+    if (body.action === "rates") return jsonResponse(await getRates(fetch, readStart(body.startDate)));
 
     return jsonResponse({ error: "Ação inválida." }, 400);
   } catch (error) {

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { getMonthlyGoal } from "../lib/finance";
 
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
@@ -207,6 +208,7 @@ function Goals({ goals, onAddGoal, onDeleteGoal, onUpdateGoal }) {
                 {goals.map((goal) => {
                   const percentage = (goal.savedAmount / goal.targetAmount) * 100;
                   const isCompleted = percentage >= 100;
+                  const monthlyAmount = getMonthlyGoal(goal);
 
                   return (
                     <article className="goal-card" key={goal.id}>
@@ -233,6 +235,12 @@ function Goals({ goals, onAddGoal, onDeleteGoal, onUpdateGoal }) {
                           Meta <strong>{currencyFormatter.format(goal.targetAmount)}</strong>
                         </span>
                       </div>
+
+                      {monthlyAmount && (
+                        <p className="goal-hint">
+                          Guarde <strong>{currencyFormatter.format(monthlyAmount)}</strong> por mês para chegar no prazo.
+                        </p>
+                      )}
 
                       <div className="goal-actions">
                         <button className="edit-button" onClick={() => handleEditClick(goal)} type="button">

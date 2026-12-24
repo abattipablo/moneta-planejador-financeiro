@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Vínculo local da CLI do Supabase
+supabase/.temp

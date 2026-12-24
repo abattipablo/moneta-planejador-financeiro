@@ -1,11 +1,4 @@
-const menuItems = [
-  { compactLabel: "VG", label: "Visão Geral" },
-  { compactLabel: "LA", label: "Lançamentos" },
-  { compactLabel: "CO", label: "Contas" },
-  { compactLabel: "OR", label: "Orçamentos" },
-  { compactLabel: "ME", label: "Metas" },
-  { compactLabel: "IN", label: "Investimentos" },
-];
+import { menuItems } from "../lib/menuItems.js";
 
 function Sidebar({
   activePage,
@@ -44,6 +37,7 @@ function Sidebar({
         {/* Cria um botão para cada página disponível no menu. */}
         {menuItems.map((item) => (
           <button
+            aria-current={activePage === item.label ? "page" : undefined}
             aria-label={item.label}
             className={activePage === item.label ? "nav-item active" : "nav-item"}
             key={item.label}
@@ -51,11 +45,8 @@ function Sidebar({
             title={sidebarSize === "compact" ? item.label : undefined}
             type="button"
           >
-            {sidebarSize === "compact" ? (
-              <span aria-hidden="true" className="nav-short-label">
-                {item.compactLabel}
-              </span>
-            ) : item.label}
+            <svg aria-hidden="true" className="nav-icon" viewBox="0 0 24 24"><path d={item.icon} /></svg>
+            {sidebarSize !== "compact" && item.label}
           </button>
         ))}
       </nav>

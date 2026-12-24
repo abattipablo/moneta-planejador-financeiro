@@ -1,5 +1,6 @@
-import { useState } from "react";
-import CollapsibleSection from "./CollapsibleSection";
+import { useEffect, useId, useState } from "react";
+import { getBondName } from "../lib/bondName";
+import { callMarketData } from "../lib/useMarketData";
 import ConfirmDialog from "./ConfirmDialog";
 
 const categories = ["Tesouro Direto", "CDB", "LCI/LCA", "Debênture", "Outro"];
@@ -8,6 +9,7 @@ const currencyFormatter = new Intl.NumberFormat("pt-BR", {
   style: "currency",
   currency: "BRL",
 });
+const returnFormatter = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 });
 
 function getToday() {
   const now = new Date();
@@ -26,16 +28,45 @@ const emptyForm = {
   issuer: "Tesouro Nacional",
   indexer: "Selic",
   annualRate: "",
+  indexPercent: "100",
   amountInvested: "",
   currentAmount: "",
-  purchaseDate: getToday(),
+  purchaseDate: "",
   maturityDate: "",
   liquidity: "",
 };
 
-function FixedIncomeSection({ investments, onDelete, onSave, embedded = false, entryOpen = false, onCancelEntry }) {
-  const [showForm, setShowForm] = useState(embedded || entryOpen);
-  const [form, setForm] = useState(emptyForm);
+const fixedForm = { ...emptyForm, category: "CDB", issuer: "", indexer: "CDI" };
+const getIndexer = (title) => (/selic/i.test(title) ? "Selic" : /prefixado/i.test(title) ? "Prefixado" : /ipca|renda|educa/i.test(title) ? "IPCA" : "Outro");
+const bondLabel = (bond) => `${bond.title} ${bond.maturity.slice(0, 4)}`;
+
+/** Lista oficial de títulos à venda. Escolher por ela garante que o valor atual seja encontrado depois. */
+function TreasuryPicker({ id, onPick }) {
+  const [state, setState] = useState({ titles: [], status: "loading" });
+
+  useEffect(() => {
+    let isActive = true;
+    callMarketData({ action: "treasury", bonds: [] })
+      .then((data) => { if (isActive) setState({ titles: data.titles, status: "ready" }); })
+      .catch(() => { if (isActive) setState({ titles: [], status: "error" }); });
+    return () => { isActive = false; };
+  }, []);
+
+  const titles = [...state.titles].sort((first, second) => bondLabel(first).localeCompare(bondLabel(second), "pt-BR"));
+  return (
+    <label className="form-field form-field-wide" htmlFor={id}>Título do Tesouro
+      <select disabled={state.status !== "ready"} id={id} onChange={(event) => onPick(titles[Number(event.target.value)])} defaultValue="">
+        <option disabled value="">{state.status === "loading" ? "Carregando títulos..." : state.status === "error" ? "Lista indisponível. Preencha abaixo." : "Escolha o título"}</option>
+        {titles.map((bond, index) => <option key={`${bond.title}${bond.maturity}`} value={index}>{bondLabel(bond)} · vence em {formatDate(bond.maturity)}</option>)}
+      </select>
+    </label>
+  );
+}
+
+function FixedIncomeSection({ investments = [], onDelete, onSave, embedded = false, isTreasury = false, onCancelEntry, headingId, title = "Renda fixa" }) {
+  const formId = useId();
+  const [showForm, setShowForm] = useState(embedded);
+  const [form, setForm] = useState(() => ({ ...(embedded && !isTreasury ? fixedForm : emptyForm), purchaseDate: getToday() }));
   const [editingId, setEditingId] = useState(null);
   const [itemToDelete, setItemToDelete] = useState(null);
   const [formError, setFormError] = useState("");
@@ -64,8 +95,9 @@ function FixedIncomeSection({ investments, onDelete, onSave, embedded = false, e
       issuer: investment.issuer,
       indexer: investment.indexer,
       annualRate: String(investment.annualRate),
+      indexPercent: String(investment.indexPercent ?? 100),
       amountInvested: String(investment.amountInvested),
-      currentAmount: investment.currentAmount === null ? "" : String(investment.currentAmount),
+      currentAmount: investment.currentAmount === null || investment.isEstimated ? "" : String(investment.currentAmount),
       purchaseDate: investment.purchaseDate,
       maturityDate: investment.maturityDate ?? "",
       liquidity: investment.liquidity ?? "",
@@ -86,6 +118,10 @@ function FixedIncomeSection({ investments, onDelete, onSave, embedded = false, e
       setFormError("Informe valores válidos para a aplicação.");
       return;
     }
+    if (["CDI", "Selic"].includes(form.indexer) && !(Number(form.indexPercent) > 0 && Number(form.indexPercent) <= 1000)) {
+      setFormError("Informe o percentual do CDI, como 100 ou 115.");
+      return;
+    }
     if (form.currentAmount && Number(form.currentAmount) < 0) {
       setFormError("O valor atual não pode ser negativo.");
       return;
@@ -101,6 +137,7 @@ function FixedIncomeSection({ investments, onDelete, onSave, embedded = false, e
       name: form.name.trim(),
       issuer: form.issuer.trim(),
       annualRate: Number(form.annualRate || 0),
+      indexPercent: ["CDI", "Selic"].includes(form.indexer) ? Number(form.indexPercent) : 100,
       amountInvested: Number(form.amountInvested),
       currentAmount: form.currentAmount === "" ? null : Number(form.currentAmount),
       liquidity: form.liquidity.trim(),
@@ -128,88 +165,48 @@ function FixedIncomeSection({ investments, onDelete, onSave, embedded = false, e
 
   const formContent = showForm ? (
     <form className="fixed-income-form" noValidate onSubmit={handleSubmit}>
-      <label className="form-field" htmlFor="fixed-income-name">Nome do investimento *<input id="fixed-income-name" name="name" onChange={updateField} placeholder="Ex.: Tesouro Selic 2029" value={form.name} /></label>
-      <label className="form-field" htmlFor="fixed-income-category">Tipo *<select id="fixed-income-category" name="category" onChange={updateField} value={form.category}>{categories.map((category) => <option key={category}>{category}</option>)}</select></label>
-      <label className="form-field" htmlFor="fixed-income-issuer">Instituição ou emissor *<input id="fixed-income-issuer" name="issuer" onChange={updateField} value={form.issuer} /></label>
-      <label className="form-field" htmlFor="fixed-income-indexer">Indexador *<select id="fixed-income-indexer" name="indexer" onChange={updateField} value={form.indexer}>{indexers.map((indexer) => <option key={indexer}>{indexer}</option>)}</select></label>
-      <label className="form-field" htmlFor="fixed-income-rate">Taxa adicional ao ano (%)<input id="fixed-income-rate" min="0" name="annualRate" onChange={updateField} placeholder="Ex.: 0,15" step="0.01" type="number" value={form.annualRate} /></label>
-      <label className="form-field" htmlFor="fixed-income-amount">Valor aplicado *<input id="fixed-income-amount" min="0.01" name="amountInvested" onChange={updateField} step="0.01" type="number" value={form.amountInvested} /></label>
-      <label className="form-field" htmlFor="fixed-income-current">Valor atual<input id="fixed-income-current" min="0" name="currentAmount" onChange={updateField} placeholder="Atualização manual" step="0.01" type="number" value={form.currentAmount} /></label>
-      <label className="form-field" htmlFor="fixed-income-purchase-date">Data da aplicação *<input id="fixed-income-purchase-date" name="purchaseDate" onChange={updateField} type="date" value={form.purchaseDate} /></label>
-      <label className="form-field" htmlFor="fixed-income-maturity-date">Vencimento<input id="fixed-income-maturity-date" min={form.purchaseDate} name="maturityDate" onChange={updateField} type="date" value={form.maturityDate} /></label>
-      <label className="form-field form-field-wide" htmlFor="fixed-income-liquidity">Liquidez<input id="fixed-income-liquidity" name="liquidity" onChange={updateField} placeholder="Ex.: diária ou somente no vencimento" value={form.liquidity} /></label>
+      {embedded && isTreasury && <TreasuryPicker id={`${formId}-bond`} onPick={(bond) => setForm((current) => ({
+        ...current, name: bondLabel(bond), maturityDate: bond.maturity, indexer: getIndexer(bond.title), annualRate: String(bond.rate),
+      }))} />}
+      <label className="form-field" htmlFor={`${formId}-name`}>Nome do investimento *<input id={`${formId}-name`} name="name" onChange={updateField} placeholder="Ex.: Tesouro Selic 2029" value={form.name} /></label>
+      {!(embedded && isTreasury) && <label className="form-field" htmlFor={`${formId}-category`}>Tipo *<select id={`${formId}-category`} name="category" onChange={updateField} value={form.category}>{categories.filter((category) => !embedded || category !== "Tesouro Direto").map((category) => <option key={category}>{category}</option>)}</select></label>}
+      <label className="form-field" htmlFor={`${formId}-issuer`}>Instituição ou emissor *<input id={`${formId}-issuer`} name="issuer" onChange={updateField} value={form.issuer} /></label>
+      <label className="form-field" htmlFor={`${formId}-indexer`}>Indexador *<select id={`${formId}-indexer`} name="indexer" onChange={updateField} value={form.indexer}>{indexers.map((indexer) => <option key={indexer}>{indexer}</option>)}</select></label>
+      {form.category !== "Tesouro Direto" && ["CDI", "Selic"].includes(form.indexer) && <label className="form-field" htmlFor={`${formId}-percent`}>Percentual do {form.indexer} (%) *<input id={`${formId}-percent`} min="1" name="indexPercent" onChange={updateField} placeholder="Ex.: 115" step="0.01" type="number" value={form.indexPercent} /></label>}
+      <label className="form-field" htmlFor={`${formId}-rate`}>{form.indexer === "Prefixado" ? "Taxa ao ano (%)" : "Taxa adicional ao ano (%)"}<input id={`${formId}-rate`} min="0" name="annualRate" onChange={updateField} placeholder="Ex.: 0,15" step="0.01" type="number" value={form.annualRate} /></label>
+      <label className="form-field" htmlFor={`${formId}-amount`}>Valor aplicado *<input id={`${formId}-amount`} min="0.01" name="amountInvested" onChange={updateField} step="0.01" type="number" value={form.amountInvested} /></label>
+      <label className="form-field" htmlFor={`${formId}-current`}>Valor atual<input id={`${formId}-current`} min="0" name="currentAmount" onChange={updateField} placeholder="Em branco: o Moneta calcula" step="0.01" type="number" value={form.currentAmount} /></label>
+      <label className="form-field" htmlFor={`${formId}-purchase-date`}>Data da aplicação *<input id={`${formId}-purchase-date`} name="purchaseDate" onChange={updateField} type="date" value={form.purchaseDate} /></label>
+      <label className="form-field" htmlFor={`${formId}-maturity-date`}>Vencimento<input id={`${formId}-maturity-date`} min={form.purchaseDate} name="maturityDate" onChange={updateField} type="date" value={form.maturityDate} /></label>
+      <label className="form-field form-field-wide" htmlFor={`${formId}-liquidity`}>Liquidez<input id={`${formId}-liquidity`} name="liquidity" onChange={updateField} placeholder="Ex.: diária ou somente no vencimento" value={form.liquidity} /></label>
       <div className="form-actions">{formError && <span className="form-submit-error">{formError}</span>}<button className="secondary-button" onClick={closeForm} type="button">Cancelar</button><button className="primary-button" disabled={isSaving} type="submit">{isSaving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar aplicação"}</button></div>
     </form>
   ) : null;
 
-  if (embedded) return <section className="panel embedded-fixed-income-entry">{formContent}</section>;
+  if (embedded) return formContent;
 
   return (
-    <CollapsibleSection
-      actions={null}
-      className="fixed-income"
-      description="Tesouro Direto, CDBs e outros títulos cadastrados manualmente."
-      forceOpen={showForm}
-      meta={`${investments.length} ${investments.length === 1 ? "aplicação" : "aplicações"}`}
-      title="Tesouro e renda fixa"
-    >
-      {showForm ? (
-        <form className="fixed-income-form" noValidate onSubmit={handleSubmit}>
-          <label className="form-field" htmlFor="fixed-income-name">Nome do investimento *
-            <input id="fixed-income-name" name="name" onChange={updateField} placeholder="Ex.: Tesouro Selic 2029" value={form.name} />
-          </label>
-          <label className="form-field" htmlFor="fixed-income-category">Tipo *
-            <select id="fixed-income-category" name="category" onChange={updateField} value={form.category}>{categories.map((category) => <option key={category}>{category}</option>)}</select>
-          </label>
-          <label className="form-field" htmlFor="fixed-income-issuer">Instituição ou emissor *
-            <input id="fixed-income-issuer" name="issuer" onChange={updateField} value={form.issuer} />
-          </label>
-          <label className="form-field" htmlFor="fixed-income-indexer">Indexador *
-            <select id="fixed-income-indexer" name="indexer" onChange={updateField} value={form.indexer}>{indexers.map((indexer) => <option key={indexer}>{indexer}</option>)}</select>
-          </label>
-          <label className="form-field" htmlFor="fixed-income-rate">Taxa adicional ao ano (%)
-            <input id="fixed-income-rate" min="0" name="annualRate" onChange={updateField} placeholder="Ex.: 0,15" step="0.01" type="number" value={form.annualRate} />
-          </label>
-          <label className="form-field" htmlFor="fixed-income-amount">Valor aplicado *
-            <input id="fixed-income-amount" min="0.01" name="amountInvested" onChange={updateField} step="0.01" type="number" value={form.amountInvested} />
-          </label>
-          <label className="form-field" htmlFor="fixed-income-current">Valor atual
-            <input id="fixed-income-current" min="0" name="currentAmount" onChange={updateField} placeholder="Atualização manual" step="0.01" type="number" value={form.currentAmount} />
-          </label>
-          <label className="form-field" htmlFor="fixed-income-purchase-date">Data da aplicação *
-            <input id="fixed-income-purchase-date" name="purchaseDate" onChange={updateField} type="date" value={form.purchaseDate} />
-          </label>
-          <label className="form-field" htmlFor="fixed-income-maturity-date">Vencimento
-            <input id="fixed-income-maturity-date" min={form.purchaseDate} name="maturityDate" onChange={updateField} type="date" value={form.maturityDate} />
-          </label>
-          <label className="form-field form-field-wide" htmlFor="fixed-income-liquidity">Liquidez
-            <input id="fixed-income-liquidity" name="liquidity" onChange={updateField} placeholder="Ex.: diária ou somente no vencimento" value={form.liquidity} />
-          </label>
-          <div className="form-actions">
-            {formError && <span className="form-submit-error">{formError}</span>}
-            <button className="secondary-button" onClick={closeForm} type="button">Cancelar</button>
-            <button className="primary-button" disabled={isSaving} type="submit">{isSaving ? "Salvando..." : editingId ? "Salvar alterações" : "Salvar aplicação"}</button>
-          </div>
-        </form>
-      ) : investments.length > 0 ? (
+    <div className="portfolio-fixed-income" aria-label={title} id={headingId}>
+      {showForm ? formContent : investments.length > 0 ? (
         <div className="fixed-income-cards">
           {investments.map((investment) => {
-            const currentValue = investment.currentAmount ?? investment.amountInvested;
-            const result = currentValue - investment.amountInvested;
+            const currentValue = investment.currentAmount;
+            const result = currentValue == null ? null : currentValue - investment.amountInvested;
+            const simpleReturn = result !== null && investment.amountInvested > 0 ? result / investment.amountInvested : null;
             return (
               <article className="fixed-income-card" key={investment.id}>
                 <div className="fixed-income-card-heading">
-                  <div><span>{investment.category}</span><h3>{investment.name}</h3><small>{investment.issuer}</small></div>
-                  <strong>{currencyFormatter.format(currentValue)}</strong>
+                  <div><span>{investment.category}</span><h3>{getBondName(investment)}</h3><small>{investment.issuer}</small></div>
+                  <div className="fixed-income-balance"><span>{investment.isEstimated ? "Valor estimado, já sem IR" : "Valor atual informado"}</span><strong>{currentValue == null ? "—" : currencyFormatter.format(currentValue)}</strong></div>
                 </div>
                 <div className="fixed-income-details">
                   <span>Aplicado<strong>{currencyFormatter.format(investment.amountInvested)}</strong></span>
-                  <span>Rentabilidade<strong>{investment.indexer}{investment.annualRate > 0 ? ` + ${investment.annualRate.toFixed(2)}% a.a.` : ""}</strong></span>
+                  <span>Condição cadastrada<strong>{investment.indexPercent > 0 && investment.indexPercent !== 100 ? `${investment.indexPercent.toLocaleString("pt-BR")}% do ` : ""}{investment.indexer}{investment.annualRate > 0 ? ` · ${returnFormatter.format(investment.annualRate / 100)} a.a.` : ""}</strong></span>
                   <span>Vencimento<strong>{formatDate(investment.maturityDate)}</strong></span>
                 </div>
                 <div className="investment-card-footer">
-                  <span className={result < 0 ? "expense-text" : "income-text"}>{investment.currentAmount === null ? "Valor atual ainda não informado" : `${currencyFormatter.format(result)} de resultado`}</span>
-                  <div><button className="edit-button" onClick={() => startEditing(investment)} type="button">Editar</button><button className="delete-button" onClick={() => { setItemToDelete(investment); setDeleteError(""); }} type="button">Excluir</button></div>
+                  <span className={result === null ? "fixed-income-unpriced" : result < 0 ? "expense-text" : "income-text"}>{result === null ? "Valor atual ainda não informado" : `${currencyFormatter.format(result)} de resultado${simpleReturn === null ? "" : ` (${returnFormatter.format(simpleReturn)})`}`}</span>
+                  <div><button className="secondary-button" onClick={() => startEditing(investment)} type="button">Editar</button><button className="portfolio-action portfolio-delete" onClick={() => { setItemToDelete(investment); setDeleteError(""); }} type="button">Excluir</button></div>
                 </div>
               </article>
             );
@@ -217,8 +214,8 @@ function FixedIncomeSection({ investments, onDelete, onSave, embedded = false, e
         </div>
       ) : <p className="empty-message">Nenhuma aplicação de renda fixa cadastrada.</p>}
 
-      <ConfirmDialog confirmLabel="Excluir aplicação" error={deleteError} isLoading={isDeleting} isOpen={Boolean(itemToDelete)} message={itemToDelete ? `A aplicação “${itemToDelete.name}” será removida.` : ""} onCancel={() => setItemToDelete(null)} onConfirm={confirmDelete} title="Excluir aplicação?" />
-    </CollapsibleSection>
+      <ConfirmDialog confirmLabel="Excluir aplicação" error={deleteError} isLoading={isDeleting} isOpen={Boolean(itemToDelete)} message={itemToDelete ? `A aplicação “${getBondName(itemToDelete)}” será removida.` : ""} onCancel={() => setItemToDelete(null)} onConfirm={confirmDelete} title="Excluir aplicação?" />
+    </div>
   );
 }
 
