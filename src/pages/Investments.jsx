@@ -6,7 +6,6 @@ import PortfolioReturns from "../components/PortfolioReturns";
 import PortfolioBenchmarks from "../components/PortfolioBenchmarks";
 import PortfolioGoals from "../components/PortfolioGoals";
 import PortfolioPlanning from "../components/PortfolioPlanning";
-import { readPortfolioGoals, savePortfolioGoals } from "../lib/portfolioGoals";
 import { targetSources } from "../lib/priceTargets";
 import { buildPortfolioReturns } from "../lib/portfolioReturns";
 import { PaymentHistory, WealthHistory } from "../components/PortfolioHistory";
@@ -83,10 +82,10 @@ function leavesNegativeBalance(position, operationToSave, editingId) {
   });
 }
 
-function Investments({ fixedIncomeInvestments, investmentOperations, investmentQuotes, investments, market, onAddOperation, onDeleteFixedIncome, onDeleteInvestment, onDeleteOperation, onGetMarketIndicators, onFetchBankInvestments, onFindAsset, onImport, onSaveFixedIncome, onUpdateOperation, priceTargets, userId }) {
+function Investments({ fixedIncomeInvestments, investmentOperations, investmentQuotes, investments, market, onAddOperation, onDeleteFixedIncome, onDeleteInvestment, onDeleteOperation, onGetMarketIndicators, onFetchBankInvestments, onFindAsset, onImport, onSaveFixedIncome, onUpdateOperation, portfolioGoals, priceTargets, userId }) {
   const history = usePortfolioHistory(userId);
   const today = getToday();
-  const [goals, setGoals] = useState(() => readPortfolioGoals(userId));
+  const goals = portfolioGoals.value ?? {};
   const [priceTargetMessage, setPriceTargetMessage] = useState(null);
   const returns = useMemo(() => buildPortfolioReturns(history.data.snapshots, history.data.flows, today),
     [history.data.snapshots, history.data.flows, today]);
@@ -517,8 +516,7 @@ function Investments({ fixedIncomeInvestments, investmentOperations, investmentQ
                           if (!error && oldTarget != null) {
                             const next = { ...goals, priceTargets: { ...goals.priceTargets } };
                             delete next.priceTargets[position.id];
-                            savePortfolioGoals(userId, next);
-                            setGoals(next);
+                            await portfolioGoals.save(next);
                           }
                           setPriceTargetMessage({ id: position.id, error: Boolean(error), text: error ?? (raw === "" ? "Preço-alvo removido." : "Preço-alvo salvo na sua conta.") });
                         }}>
@@ -542,11 +540,11 @@ function Investments({ fixedIncomeInvestments, investmentOperations, investmentQ
           )}
 
           {area === "planning" && <>
-            <PortfolioGoals goals={goals} summary={summary}
+            <PortfolioGoals key={portfolioGoals.version} goals={goals} summary={summary}
               historyAvailable={!history.loading && !history.error}
               monthlyIncome={income.monthTotal}
               monthlyDeposits={history.data.flows.reduce((total, flow) => flow.type === "deposit" && flow.date <= today && flow.date.slice(0, 7) === today.slice(0, 7) ? total + flow.amount : total, 0)}
-              onSave={(next) => { savePortfolioGoals(userId, next); setGoals(next); }} />
+              onSave={portfolioGoals.save} />
             <PortfolioPlanning positions={positions} groups={groups} summary={summary} targets={goals.targets} />
           </>}
           {area === "operations" && <>

@@ -10,14 +10,12 @@ export const allocationClasses = [
   ["treasury", "Tesouro Direto"], ["crypto", "Criptomoedas"], ["other", "Outros"],
 ];
 
-export function readPortfolioGoals(userId) {
+/** Metas que ficavam só neste navegador. Servem para subir a primeira versão para a conta. */
+export function readLocalGoals(userId) {
   try {
-    return JSON.parse(localStorage.getItem(`moneta-portfolio-goals:${userId}`)) ?? {};
+    const goals = JSON.parse(localStorage.getItem(`moneta-portfolio-goals:${userId}`));
+    return goals && Object.keys(goals).length > 0 ? goals : null;
   } catch {
-    return {};
+    return null;
   }
-}
-
-export function savePortfolioGoals(userId, goals) {
-  localStorage.setItem(`moneta-portfolio-goals:${userId}`, JSON.stringify(goals));
 }

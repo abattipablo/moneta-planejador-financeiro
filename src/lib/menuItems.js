@@ -8,5 +8,6 @@ export const menuItems = [
   { label: "Metas", icon: "M6 21V4M6 5h12l-3 4 3 4H6" },
   { label: "Investimentos", icon: "M4 19h16M5 15l5-5 3 3 6-7M15 6h4v4" },
   { label: "Ferramentas", icon: "M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01" },
+  { label: "Avisos", icon: "M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4" },
   { label: "Open Finance", icon: "M4 10h16L12 4zM6 10v7M10 10v7M14 10v7M18 10v7M4 20h16" },
 ];

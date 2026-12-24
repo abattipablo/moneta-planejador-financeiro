@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import MonthForecast from "../components/MonthForecast";
 import MonthlyChart from "../components/MonthlyChart";
 import TransactionItem from "../components/TransactionItem";
 import {
@@ -23,7 +24,7 @@ function Comparison({ current, previous }) {
 
 function Overview({
   accounts, budgets, fixedIncomeInvestments, investmentOperations, investmentQuotes, investments,
-  onNavigate, onSync, onViewTransactions, syncStatus, transactions,
+  marketAssets, onNavigate, onSync, onViewTransactions, syncStatus, transactions, userId,
 }) {
   const today = getToday();
   const currentMonth = today.slice(0, 7);
@@ -123,6 +124,11 @@ function Overview({
           <div><dt>Faturas em aberto</dt><dd>{bills > 0 && "− "}{formatMoney(bills)}</dd></div>
         </dl>
       </section>
+
+      <MonthForecast
+        accounts={accounts} investmentOperations={investmentOperations} investments={investments}
+        marketAssets={marketAssets} today={today} transactions={transactions} userId={userId}
+      />
 
       <section className="summary-grid">
         <article className="summary-card">

@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { getAssets, getFundamentals, getRates, getTreasury, readAssets, readBonds, readStart } from "./sources.ts";
+import { addUpcomingPayouts, getAssets, getFundamentals, getRates, getTreasury, readAssets, readBonds, readStart } from "./sources.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -107,7 +107,9 @@ Deno.serve(async (request) => {
       if (assets.length === 0) return jsonResponse({ error: "Informe ao menos um ativo válido." }, 400);
       // A brapi tem cota mensal e só acrescenta a data de pagamento, então é usada apenas a pedido.
       const token = body.payDates === true ? Deno.env.get("BRAPI_TOKEN") : undefined;
-      return jsonResponse(await getAssets(fetch, token, assets, readStart(body.startDate)));
+      const result = await getAssets(fetch, token, assets, readStart(body.startDate));
+      if (body.payDates === true) await addUpcomingPayouts(fetch, result.assets, assets, new Date().toISOString().slice(0, 10));
+      return jsonResponse(result);
     }
 
     if (body.action === "fundamentals") {

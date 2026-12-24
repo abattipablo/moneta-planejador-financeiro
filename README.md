@@ -16,6 +16,8 @@ O projeto permite registrar receitas, despesas e investimentos, acompanhar o res
 
 - Gastos do banco e dos cartões importados pelo Open Finance ([como ativar](OPEN_FINANCE.md)).
 - Visão Geral com patrimônio, comparação com o mês anterior e próximos vencimentos.
+- Previsão de quanto deve sobrar no fim do mês, com faturas, recorrências, receitas e proventos.
+- Avisos no celular de preço-alvo, proventos, faturas e orçamentos, mesmo com o app fechado.
 - Lançamentos com busca, filtros por mês, tipo, categoria e conta, e exportação em CSV.
 - Recorrências encontradas automaticamente, com aviso quando uma cobrança sobe de preço.
 - Resumo de receitas, despesas, saldo e taxa de economia.
@@ -62,7 +64,15 @@ As funções que consultam cotações, indicadores e dividendos estão em `supab
 
 Nas Ferramentas, a busca salva é reaproveitada por até 1 dia se o preço não mudou mais de 5%. A brapi tem cota mensal: ela só é consultada uma vez por dia, pelas datas de pagamento da carteira, e quando o Yahoo não conhece um código.
 
-O app consulta o mercado ao abrir, no máximo a cada seis horas. Fontes: Yahoo Finance (preços e proventos), brapi (data de pagamento, se o plano liberar), Binance (cripto), Tesouro Transparente e Banco Central. Os proventos usam a quantidade na data-com e são calculados na tela, sem gravar nada; os confirmados pelo banco substituem o cálculo. A rentabilidade usa Dietz modificado por mês, encadeado.
+O app consulta o mercado ao abrir, no máximo a cada seis horas. Fontes: Yahoo Finance (preços e proventos), Fundamentus (datas dos proventos a pagar), brapi (data de pagamento, se o plano liberar), Binance (cripto), Tesouro Transparente e Banco Central. Os proventos usam a quantidade na data-com e são calculados na tela, sem gravar nada; os confirmados pelo banco substituem o cálculo. A rentabilidade usa Dietz modificado por mês, encadeado.
+
+### Avisos no celular
+
+1. Execute `supabase/migrations/20261224180000_create_notifications.sql` (tabelas, permissões e agendamento com `pg_cron` e `pg_net`).
+2. Publique a função: `npx supabase functions deploy notify --use-api --no-verify-jwt --project-ref SEU_PROJETO`. Ela mesma confere o login ou o segredo do agendador.
+3. No app, abra **Avisos** e ligue em cada aparelho. No iPhone, o app precisa estar na tela de início.
+
+As chaves de envio e o segredo do agendador são criados no próprio banco de dados e nenhum usuário consegue lê-los. A função roda de hora em hora, das 8h às 20h, e também traz os gastos do banco quando a última atualização tem mais de 12 horas.
 
 Para habilitar os registros de Proventos e Patrimônio, aplique a migração `supabase/migrations/20261113024112_create_portfolio_history.sql` ao projeto Supabase do app. As tabelas do histórico são separadas das estimativas importadas e usam políticas de acesso por usuário.
 
@@ -70,7 +80,7 @@ Em Patrimônio, informe saldos totais de fim do dia (incluindo o caixa) e regist
 
 Em Rentabilidade, o retorno encadeado assume fluxos no fechamento: para cada intervalo, divide-se o saldo final menos o fluxo líquido daquele dia pelo saldo inicial. Os fatores são multiplicados. Se faltar saldo na data de algum fluxo ou nos limites do período, o retorno daquele período fica indisponível. Proventos mantidos no caixa já estão no saldo; não os registre como aporte.
 
-O comparativo mensal consulta a Edge Function `benchmark-data` sob demanda; publique-a no mesmo projeto Supabase do app. As metas e premissas de projeção ficam neste navegador, separadas por usuário. Os preços-alvo, digitados ou salvos pelas Ferramentas, ficam no perfil do usuário no Supabase (`user_metadata.price_targets`) e aparecem em qualquer aparelho.
+O comparativo mensal consulta a Edge Function `benchmark-data` sob demanda; publique-a no mesmo projeto Supabase do app. As metas da carteira (`user_metadata.portfolio_goals`) e os preços-alvo (`user_metadata.price_targets`) ficam no perfil do usuário no Supabase e aparecem em qualquer aparelho.
 
 ## Próximos passos
 

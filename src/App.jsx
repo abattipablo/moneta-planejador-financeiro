@@ -3,6 +3,7 @@ import "./App.css";
 import BottomNav from "./components/BottomNav.jsx";
 import Sidebar from "./components/Sidebar";
 import Accounts from "./pages/Accounts";
+import Alerts from "./pages/Alerts";
 import Auth from "./pages/Auth";
 import Budgets from "./pages/Budgets";
 import Goals from "./pages/Goals";
@@ -12,7 +13,10 @@ import Overview from "./pages/Overview";
 import Recurring from "./pages/Recurring";
 import Tools from "./pages/Tools";
 import Transactions from "./pages/Transactions";
+import { menuItems } from "./lib/menuItems";
 import { planB3Import } from "./lib/b3Import";
+import { readLocalGoals } from "./lib/portfolioGoals";
+import { useProfileItem } from "./lib/useProfileItem";
 import { usePriceTargets } from "./lib/usePriceTargets";
 import { bankInvestmentsKey, readBankInvestments } from "./lib/bankInvestments";
 import { getOpeningBalance, planBankImport, readBankFeed } from "./lib/bankImport";
@@ -167,9 +171,15 @@ async function getFunctionErrorMessage(error) {
   }
 }
 
+/** O toque em um aviso abre o app com a página no endereço. */
+function readStartPage() {
+  const page = new URLSearchParams(window.location.search).get("pagina");
+  return menuItems.some((item) => item.label === page) ? page : "Visão Geral";
+}
+
 function App() {
   // O App guarda os dados que precisam ser usados em mais de uma página.
-  const [activePage, setActivePage] = useState("Visão Geral");
+  const [activePage, setActivePage] = useState(readStartPage);
   const [accounts, setAccounts] = useState([]);
   const [budgets, setBudgets] = useState([]);
   const [goals, setGoals] = useState([]);
@@ -188,6 +198,8 @@ function App() {
   const autoSyncUserRef = useRef(null);
   const userId = session?.user.id;
   const priceTargets = usePriceTargets(session?.user);
+  const portfolioGoals = useProfileItem(session?.user, "portfolio_goals", readLocalGoals);
+  const alertSettings = useProfileItem(session?.user, "notifications");
   const [dataError, setDataError] = useState("");
   const [theme, setTheme] = useState(() => {
     const savedTheme = localStorage.getItem("moneta-theme");
@@ -206,6 +218,10 @@ function App() {
   );
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const isSidebarHidden = isCompactScreen && !isMobileMenuOpen;
+
+  useEffect(() => {
+    if (window.location.search.includes("pagina=")) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -1274,13 +1290,17 @@ function App() {
             investmentOperations={investmentOperations}
             investmentQuotes={investmentQuotes}
             investments={investments}
+            marketAssets={market.assets}
             onNavigate={setActivePage}
             onSync={() => syncBank()}
             onViewTransactions={openTransactions}
             syncStatus={syncStatus}
             transactions={transactions}
+            userId={userId}
           />
         )}
+
+        {activePage === "Avisos" && <Alerts settings={alertSettings} />}
 
         {activePage === "Lançamentos" && (
           <Transactions
@@ -1376,6 +1396,7 @@ function App() {
             onGetMarketIndicators={handleGetMarketIndicators}
             onSaveFixedIncome={handleSaveFixedIncome}
             onUpdateOperation={handleUpdateInvestmentOperation}
+            portfolioGoals={portfolioGoals}
             priceTargets={priceTargets}
             userId={session.user.id}
           />

@@ -145,6 +145,48 @@ export async function getAssets(http: Http, token: string | undefined, assets: A
   return { assets: found, errors, updatedAt: new Date().toISOString() };
 }
 
+/** Data-com e pagamento publicados no Fundamentus. Vazio quando o site não responde. */
+async function getPayouts(http: Http, { ticker, type }: Asset): Promise<Dividend[]> {
+  const isFund = type === "Fundos imobiliários";
+  if (!isFund && type !== "Ações") return [];
+  try {
+    const response = await http(`https://www.fundamentus.com.br/${isFund ? "fii_proventos" : "proventos"}.php?papel=${ticker}&tipo=2`, {
+      headers: { "User-Agent": "Mozilla/5.0 Moneta/1.0" }, signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) return [];
+    const page = new TextDecoder("latin1").decode(await response.arrayBuffer());
+    const toIso = (text = "") => /^\d{2}\/\d{2}\/\d{4}$/.test(text) ? text.split("/").reverse().join("-") : null;
+    return [...page.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].flatMap((row) => {
+      const cells = [...row[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((cell) => cell[1].replace(/<[^>]*>/g, "").trim());
+      const [date, value, label, payment, base] = isFund ? [cells[0], cells[3], cells[1], cells[2], "1"] : cells;
+      const comDate = toIso(date);
+      const amount = Number(value?.replaceAll(".", "").replace(",", ".")) / Number(base);
+      if (!comDate || !(amount > 0) || !Number.isFinite(amount) || /AMORT|RESGATE|SUBSCRI/i.test(label)) return [];
+      return [{ comDate, exDate: null, payDate: toIso(payment), amount, kind: /JRS|JCP|JUROS/i.test(label) ? "JCP" : isFund ? "Rendimento" : "Dividendo" }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Troca a data estimada pela publicada nos proventos que ainda vão ser pagos e acrescenta os recém-anunciados.
+ * Os já pagos ficam como estavam.
+ */
+export async function addUpcomingPayouts(http: Http, found: AssetData[], assets: Asset[], today: string) {
+  const near = (first: string, second: string) => Math.abs(Date.parse(first) - Date.parse(second)) <= 3 * 86400000;
+  await Promise.all(found.map(async (item) => {
+    const asset = assets.find((row) => row.ticker === item.ticker);
+    const rows = asset ? await getPayouts(http, asset) : [];
+    const dates = new Set(rows.filter((row) => row.comDate >= today || (row.payDate ?? "") >= today).map((row) => row.comDate));
+    if (dates.size === 0) return;
+    item.dividends = [
+      ...item.dividends.filter((old) => ![...dates].some((date) => near(date, old.comDate))),
+      ...rows.filter((row) => dates.has(row.comDate)),
+    ];
+  }));
+}
+
 // Quantas ações formam cada unit. As contas da empresa vêm por ação e o preço, por unit.
 const sharesPerUnit: Record<string, number> = { ALUP11: 3, BPAC11: 3, ENGI11: 5, KLBN11: 5, SANB11: 2, SAPR11: 5, TAEE11: 3 };
 

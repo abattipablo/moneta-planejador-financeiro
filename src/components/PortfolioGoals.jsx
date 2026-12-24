@@ -8,7 +8,9 @@ const amount = (fields, key) => fields.get(key) === "" ? null : Number(fields.ge
 export default function PortfolioGoals({ goals, onSave, summary, monthlyIncome, monthlyDeposits, historyAvailable }) {
   const [message, setMessage] = useState(null);
 
-  function submit(event) {
+  const [isSaving, setIsSaving] = useState(false);
+
+  async function submit(event) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const targets = Object.fromEntries(allocationClasses.flatMap(([key]) => {
@@ -20,18 +22,16 @@ export default function PortfolioGoals({ goals, onSave, summary, monthlyIncome, 
       setMessage({ error: true, text: "As participações ideais preenchidas precisam somar 100%." });
       return;
     }
-    try {
-      onSave({
-        ...goals,
-        targets,
-        wealth: amount(fields, "wealth"), income: amount(fields, "income"), deposit: amount(fields, "deposit"),
-        projectionMonthly: amount(fields, "projectionMonthly"), projectionRate: amount(fields, "projectionRate"),
-        projectionMonths: amount(fields, "projectionMonths"),
-      });
-      setMessage({ text: "Metas salvas neste navegador." });
-    } catch {
-      setMessage({ error: true, text: "Não foi possível salvar as metas neste navegador." });
-    }
+    setIsSaving(true);
+    const error = await onSave({
+      ...goals,
+      targets,
+      wealth: amount(fields, "wealth"), income: amount(fields, "income"), deposit: amount(fields, "deposit"),
+      projectionMonthly: amount(fields, "projectionMonthly"), projectionRate: amount(fields, "projectionRate"),
+      projectionMonths: amount(fields, "projectionMonths"),
+    });
+    setIsSaving(false);
+    setMessage(error ? { error: true, text: error } : { text: "Metas salvas na sua conta." });
   }
 
   const metrics = [
@@ -45,7 +45,7 @@ export default function PortfolioGoals({ goals, onSave, summary, monthlyIncome, 
   return <>
     <section className="panel portfolio-history-panel">
       <h2>Metas da carteira</h2>
-      <p>Metas e premissas são salvas neste navegador. O progresso patrimonial usa o valor das posições, sem caixa.</p>
+      <p>Metas e premissas ficam na sua conta e valem em qualquer aparelho. O progresso patrimonial usa o valor das posições, sem caixa.</p>
       <dl className="portfolio-class-totals">
         {metrics.map(([label, current, target]) => <div key={label}><dt>{label}</dt><dd>
           {current == null ? "Indisponível" : money.format(current)}
@@ -69,7 +69,7 @@ export default function PortfolioGoals({ goals, onSave, summary, monthlyIncome, 
           <label className="form-field">Retorno anual hipotético (%)<input name="projectionRate" type="number" min="-99" max="100" step="0.01" defaultValue={goals.projectionRate ?? ""} /></label>
           <label className="form-field">Prazo em meses<input name="projectionMonths" type="number" min="1" max="600" step="1" defaultValue={goals.projectionMonths ?? ""} /></label>
         </fieldset>
-        <button type="submit" className="primary-button">Salvar metas</button>
+        <button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? "Salvando..." : "Salvar metas"}</button>
         {message && <p role={message.error ? "alert" : "status"}>{message.text}</p>}
       </form>
       {projected != null && <p>Projeção em {goals.projectionMonths} meses: <strong>{money.format(projected)}</strong>. Usa aportes no fim de cada mês e a taxa informada, sem descontar inflação ou impostos.{summary.hasMissingValues && " O saldo inicial é estimado."}</p>}
