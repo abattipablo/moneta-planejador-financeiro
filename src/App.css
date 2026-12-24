@@ -337,3 +337,99 @@ button:focus-visible,input:focus-visible,select:focus-visible { outline: 3px sol
   .summary-card { min-height: 112px; padding: 15px; }
 }
 @media(max-width:460px){.investment-header-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }.investment-header-actions button { padding-inline: 8px; }}
+
+/* Textos longos e valores altos: o texto quebra dentro do cartão, os números ficam inteiros. */
+h1,h2,h3 { overflow-wrap: anywhere; text-wrap: balance; }
+p,li,small { overflow-wrap: break-word; }
+p { text-wrap: pretty; }
+.primary-button,.secondary-button,.danger-button,.text-button,.edit-button,.delete-button,.entry-tab { white-space: nowrap; }
+.page-header,.overview-header { flex-wrap: wrap; gap: 16px 28px; }
+.page-header > :first-child,.overview-header > :first-child,.panel-title-row > :first-child { min-width: 0; }
+.header-actions,.budget-header-actions,.investment-header-actions { flex-wrap: wrap; }
+.panel-title-row>span { flex: 0 0 auto; white-space: nowrap; }
+.goal-card,.budget-card,.investment-card,.fixed-income-card { min-width: 0; grid-template-columns: minmax(0,1fr); align-content: start; }
+.goal-card-header>div,.account-card>div,.investment-card-heading>div:first-child,.fixed-income-card-heading>div:first-child { min-width: 0; }
+.goal-card-header>strong { flex: 0 0 auto; }
+.goal-card-header>div { display: grid; gap: 4px; }
+.goal-card { grid-template-rows: auto auto auto 1fr auto; }
+.goal-actions { grid-row: 5; }
+.goal-values { flex-wrap: wrap; }
+.goal-values span:last-child { text-align: right; }
+:is(.goal-values,.budget-card-footer,.wealth-card,.goal-hint,.account-card-balance) strong { white-space: nowrap; }
+.fixed-income-card-heading small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.transaction-main strong { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; text-overflow: clip; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+:is(.summary-card,.transaction-totals article,.budget-totals article,.goal-totals article,.investment-totals article) { min-width: 0; container-type: inline-size; }
+:is(.transaction-totals,.budget-totals,.goal-totals,.investment-totals) article strong { font-size: clamp(15px,11.5cqi,23px); white-space: nowrap; }
+.summary-card strong { font-size: clamp(15px,11.5cqi,26px); white-space: nowrap; }
+.number-field { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 15px; background: var(--sand); }
+.number-field > span { flex: 0 0 auto; color: var(--muted); font-size: 14px; font-weight: 600; }
+.number-field > span:first-child { padding-left: 13px; }
+.number-field > span:last-child { padding-right: 13px; }
+.form-field .number-field input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; box-shadow: none; font-variant-numeric: tabular-nums; }
+.form-field .number-field > span + input { padding-left: 8px; }
+.number-field:focus-within { border-color: var(--moss); box-shadow: 0 0 0 3px #1d863133; }
+.number-field:has(input:disabled) { opacity: .6; }
+.form-field .number-field input:disabled { opacity: 1; }
+@media(max-width:760px){
+  :is(.transaction-totals,.budget-totals,.goal-totals) { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+  :is(.transaction-totals,.budget-totals,.goal-totals) article { padding: 15px; }
+  :is(.transaction-totals,.budget-totals,.goal-totals) article:first-child { grid-column: 1 / -1; }
+}
+
+/* Ferramentas. */
+.tool-group + .tool-group { margin-top: 28px; }
+.tool-group > h2 { margin: 0 0 12px; font-size: 16px; }
+.tool-cards { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(250px,100%),1fr)); gap: 12px; }
+.tool-card { display: grid; align-content: start; gap: 6px; padding: 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--ink); text-align: left; transition: border-color 180ms ease; }
+.tool-card:hover { border-color: var(--moss); }
+.tool-card strong { font-size: 15px; }
+.tool-card span { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.tool-layout { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: start; gap: 14px; }
+.tool-fields { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(200px,100%),1fr)); align-items: end; gap: 16px; }
+.tool-fields .form-field small { font-weight: 500; line-height: 1.45; }
+.tool-lookup { grid-column: 1 / -1; }
+.tool-lookup > div { display: flex; gap: 8px; }
+.tool-lookup input { min-width: 0; flex: 1; text-transform: uppercase; }
+.tool-lookup input::placeholder { text-transform: none; }
+.tool-message { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.tool-result { container-type: inline-size; }
+.tool-result > span { color: var(--muted); font-size: 13px; font-weight: 600; }
+.tool-result > strong { display: block; margin-top: 6px; font-size: clamp(24px,9cqi,36px); letter-spacing: -.045em; line-height: 1.15; white-space: nowrap; }
+.tool-result dl { display: grid; margin: 16px 0 0; }
+.tool-result dl > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; padding: 11px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.tool-result dt { color: var(--muted); }
+.tool-result dd { margin: 0 0 0 auto; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.tool-result dd small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.tool-result > p { margin: 14px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.tool-chart { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.tool-chart .wealth-chart { height: 170px; }
+.tool-chart p { margin: 0; color: var(--muted); font-size: 13px; }
+.tool-chart .wealth-legend { margin-top: 10px; }
+@media(max-width:1050px){.tool-layout { grid-template-columns: minmax(0,1fr); }}
+@media(max-width:460px){.tool-cards { gap: 10px; }.tool-card { padding: 15px; }}
+
+/* Cartões: valores e botões em linhas próprias quando falta largura. */
+.account-card { gap: 14px 20px; flex-wrap: wrap; }
+.account-card>div:first-child { flex: 1 1 170px; }
+.account-card>.account-card-balance { flex: 0 1 auto; margin-left: auto; }
+.investment-card-heading>div:first-child,.fixed-income-card-heading>div:first-child { display: grid; gap: 3px; }
+.investment-card-heading>:last-child,.fixed-income-card-heading>:last-child { max-width: 55%; flex: 0 0 auto; text-align: right; }
+.investment-details,.fixed-income-details { grid-template-columns: repeat(auto-fit,minmax(118px,1fr)); }
+:is(.investment-details,.fixed-income-details)>span { display: flex; flex-direction: column; justify-content: space-between; }
+.investment-card-footer { align-items: stretch; flex-direction: column; gap: 12px; }
+.investment-card-footer>span { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.investment-card-footer .fixed-income-unpriced { font-size: 13px; font-weight: 500; }
+.investment-card-footer>div { width: 100%; }
+.investment-card-footer>div button { min-height: 38px; flex: 1; padding-inline: 10px; font-size: 13px; }
+.investment-card>.text-button { justify-self: start; min-height: 0; padding: 0; }
+.investment-card details { font-size: 13px; }
+.investment-card summary { color: var(--muted); font-weight: 600; cursor: pointer; }
+.investment-quote-preview span { font-size: 12px; line-height: 1.45; }
+@media(max-width:1050px){.collapsible-heading small { white-space: normal; }}
+@media(max-width:460px){.wealth-chart:not(.tool-chart *) .wealth-column:nth-last-child(even) small { visibility: hidden; }}
+@media(max-height:800px) and (min-width:761px){
+  .sidebar { padding-top: 20px; padding-bottom: 14px; }
+  .navigation { gap: 2px; margin-block: 18px 10px; }
+  .app.sidebar-expanded .nav-item { padding-block: 9px; }
+  .sidebar-footer { gap: 8px; }
+}

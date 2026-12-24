@@ -1,5 +1,6 @@
 import { useState } from "react";
 import ConfirmDialog from "../components/ConfirmDialog";
+import NumberInput from "../components/NumberInput";
 import { countsInBudget, expenseCategories, shiftMonth } from "../lib/finance";
 
 
@@ -199,16 +200,7 @@ function Budgets({
 
           <label className="form-field" htmlFor="budget-limit">
             Limite mensal *
-            <input
-              id="budget-limit"
-              min="0.01"
-              onChange={(event) => setLimitAmount(event.target.value)}
-              placeholder="0,00"
-              required
-              step="0.01"
-              type="number"
-              value={limitAmount}
-            />
+            <NumberInput id="budget-limit" min={0.01} onChange={setLimitAmount} prefix="R$" required value={limitAmount} />
           </label>
 
           <div className="form-actions">

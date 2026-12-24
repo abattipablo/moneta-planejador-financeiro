@@ -17,6 +17,7 @@ import { buildDividends, projectYearlyIncome } from "../lib/dividendForecast";
 import { buildPerformance, getAssetResult } from "../lib/portfolioPerformance";
 import CollapsibleSection from "../components/CollapsibleSection";
 import ConfirmDialog from "../components/ConfirmDialog";
+import NumberInput from "../components/NumberInput";
 import InvestmentImport from "../components/InvestmentImport";
 import FixedIncomeSection from "../components/FixedIncomeSection";
 
@@ -389,7 +390,7 @@ function Investments({ fixedIncomeInvestments, investmentOperations, investmentQ
             <input id="investment-quantity" min="0.00000001" onChange={(event) => setQuantity(event.target.value)} required step="0.00000001" type="number" value={quantity} />
           </label>
           <label className="form-field" htmlFor="investment-unit-price">Preço {isSale ? "recebido" : "pago"} por unidade *
-            <input id="investment-unit-price" min="0" onChange={(event) => setUnitPrice(event.target.value)} required step="0.01" type="number" value={unitPrice} />
+            <NumberInput decimals={8} id="investment-unit-price" min={0} onChange={setUnitPrice} prefix="R$" required value={unitPrice} />
           </label>
           <label className="form-field" htmlFor="investment-date">Data da {isSale ? "venda" : "compra"} *
             <input id="investment-date" onChange={(event) => setOperationDate(event.target.value)} required type="date" value={operationDate} />
@@ -493,7 +494,7 @@ function Investments({ fixedIncomeInvestments, investmentOperations, investmentQ
                     <article className="investment-card" key={position.id}>
                       <div className="investment-card-heading"><div><span>{position.type}</span><h3>{position.name}</h3><small>{position.ticker}</small></div><strong>{position.currentValue === null ? "Preço não atualizado" : currencyFormatter.format(position.currentValue)}</strong></div>
                       <div className="investment-details"><span>Quantidade <strong>{quantityFormatter.format(position.totalQuantity)}</strong></span><span>Preço médio <strong>{formatPrice(position.averagePrice)}</strong></span><span>Preço atual <strong>{position.currentPrice === null ? "—" : formatPrice(position.currentPrice)}</strong></span><span>Proventos recebidos<strong>{currencyFormatter.format(result.dividends)}</strong></span><span>Rentabilidade com proventos<strong className={result.profitability === null ? "" : result.profitability < 0 ? "expense-text" : "income-text"}>{result.profitability === null ? "—" : shareFormatter.format(result.profitability)}</strong></span><span>Participação {summary.hasMissingValues ? "estimada" : "na carteira"}<strong>{summary.currentValue > 0 ? shareFormatter.format((position.currentValue ?? position.positionCost) / summary.currentValue) : "Indisponível"}</strong></span></div>
-                      <div className="investment-card-footer"><span className={position.unrealizedResult < 0 ? "expense-text" : "income-text"}>{position.currentPrice === null ? "Atualize para calcular o resultado" : `${currencyFormatter.format(position.unrealizedResult)} (${percentage.toFixed(2)}%)`}</span><div><button className="portfolio-action portfolio-buy" onClick={() => startOperation(position, "buy")} type="button">+ Compra</button><button className="portfolio-action portfolio-sell" onClick={() => startOperation(position, "sell")} type="button">Venda</button><button className="portfolio-action portfolio-delete" onClick={() => { setInvestmentToDelete(position); setDeleteError(""); }} type="button">Excluir</button></div></div>
+                      <div className="investment-card-footer"><span className={position.currentPrice === null ? "fixed-income-unpriced" : position.unrealizedResult < 0 ? "expense-text" : "income-text"}>{position.currentPrice === null ? "Atualize para calcular o resultado" : `${currencyFormatter.format(position.unrealizedResult)} (${shareFormatter.format(percentage / 100)})`}</span><div><button className="portfolio-action portfolio-buy" onClick={() => startOperation(position, "buy")} type="button">+ Compra</button><button className="portfolio-action portfolio-sell" onClick={() => startOperation(position, "sell")} type="button">Venda</button><button className="portfolio-action portfolio-delete" onClick={() => { setInvestmentToDelete(position); setDeleteError(""); }} type="button">Excluir</button></div></div>
                       <button className="text-button" type="button" onClick={() => { setHistoryAssetId(position.id); setHistoryType("all"); setHistoryStart(""); setHistoryEnd(""); setArea("operations"); }}>Ver histórico de {position.ticker}</button>
                       <details>
                         <summary>Detalhes e preço-alvo{priceTarget != null ? ` · ${currencyFormatter.format(priceTarget)}` : ""}</summary>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import CategoryReview from "../components/CategoryReview";
 import ConfirmDialog from "../components/ConfirmDialog";
+import NumberInput from "../components/NumberInput";
 import TransactionItem from "../components/TransactionItem";
 import { buildCsv, formatDate, formatMoney, formatMonth, getToday, merchantKey, normalizeText, sumType } from "../lib/finance";
 
@@ -296,17 +297,7 @@ function Transactions({
 
           <label className="form-field" htmlFor="value">
             Valor *
-            <input
-              disabled={isImported}
-              id="value"
-              min="0.01"
-              onChange={(event) => setValue(event.target.value)}
-              placeholder="0,00"
-              required
-              step="0.01"
-              type="number"
-              value={value}
-            />
+            <NumberInput disabled={isImported} id="value" min={0.01} onChange={setValue} prefix="R$" required value={value} />
           </label>
 
           <label className="form-field" htmlFor="category">

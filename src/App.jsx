@@ -10,6 +10,7 @@ import Investments from "./pages/Investments";
 import OpenFinance from "./pages/OpenFinance";
 import Overview from "./pages/Overview";
 import Recurring from "./pages/Recurring";
+import Tools from "./pages/Tools";
 import Transactions from "./pages/Transactions";
 import { planB3Import } from "./lib/b3Import";
 import { bankInvestmentsKey, readBankInvestments } from "./lib/bankInvestments";
@@ -1344,6 +1345,14 @@ function App() {
             onAddGoal={handleAddGoal}
             onDeleteGoal={handleDeleteGoal}
             onUpdateGoal={handleUpdateGoal}
+          />
+        )}
+
+        {activePage === "Ferramentas" && (
+          <Tools
+            investments={investments}
+            onGetMarketIndicators={handleGetMarketIndicators}
+            transactions={transactions}
           />
         )}
 

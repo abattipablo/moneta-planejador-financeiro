@@ -1,5 +1,6 @@
 import { useState } from "react";
 import ConfirmDialog from "../components/ConfirmDialog";
+import NumberInput from "../components/NumberInput";
 import { CARD_TYPE, formatDate, getAccountBalance, getCardBill } from "../lib/finance";
 
 const accountTypes = [
@@ -181,14 +182,7 @@ function Accounts({ accounts, bankReady, onAddAccount, onConnectBank, onDeleteAc
           {bankReady && type !== CARD_TYPE && !editing?.bankId && (
             <label className="form-field" htmlFor="account-opening">
               Saldo inicial
-              <input
-                id="account-opening"
-                onChange={(event) => setOpeningBalance(event.target.value)}
-                placeholder="0,00"
-                step="0.01"
-                type="number"
-                value={openingBalance}
-              />
+              <NumberInput allowNegative id="account-opening" onChange={setOpeningBalance} prefix="R$" value={openingBalance} />
             </label>
           )}
 

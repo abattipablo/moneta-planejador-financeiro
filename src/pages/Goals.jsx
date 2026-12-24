@@ -1,5 +1,6 @@
 import { useState } from "react";
 import ConfirmDialog from "../components/ConfirmDialog";
+import NumberInput from "../components/NumberInput";
 import { getMonthlyGoal } from "../lib/finance";
 
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
@@ -132,29 +133,12 @@ function Goals({ goals, onAddGoal, onDeleteGoal, onUpdateGoal }) {
 
           <label className="form-field" htmlFor="goal-target">
             Valor da meta *
-            <input
-              id="goal-target"
-              min="0.01"
-              onChange={(event) => setTargetAmount(event.target.value)}
-              placeholder="0,00"
-              required
-              step="0.01"
-              type="number"
-              value={targetAmount}
-            />
+            <NumberInput id="goal-target" min={0.01} onChange={setTargetAmount} prefix="R$" required value={targetAmount} />
           </label>
 
           <label className="form-field" htmlFor="goal-saved">
             Valor já guardado
-            <input
-              id="goal-saved"
-              min="0"
-              onChange={(event) => setSavedAmount(event.target.value)}
-              placeholder="0,00"
-              step="0.01"
-              type="number"
-              value={savedAmount}
-            />
+            <NumberInput id="goal-saved" min={0} onChange={setSavedAmount} prefix="R$" value={savedAmount} />
           </label>
 
           <label className="form-field" htmlFor="goal-deadline">
@@ -217,7 +201,7 @@ function Goals({ goals, onAddGoal, onDeleteGoal, onUpdateGoal }) {
                           <span>{isCompleted ? "Meta concluída" : formatDeadline(goal.deadline)}</span>
                           <h3>{goal.name}</h3>
                         </div>
-                        <strong>{Math.min(percentage, 100).toFixed(0)}%</strong>
+                        <strong>{`${Math.floor(Math.min(percentage, 100))}%`}</strong>
                       </div>
 
                       <div className="goal-progress" aria-label={`${percentage.toFixed(0)}% da meta alcançada`}>

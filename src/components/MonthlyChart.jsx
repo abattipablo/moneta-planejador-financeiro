@@ -4,7 +4,7 @@ import { formatMoney, formatMonth } from "../lib/finance";
 const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
 const width = 640;
 const height = 210;
-const plot = { left: 46, right: 8, top: 10, bottom: 26 };
+const plot = { left: 54, right: 8, top: 10, bottom: 26 };
 const barWidth = 20;
 
 function niceMaximum(value) {

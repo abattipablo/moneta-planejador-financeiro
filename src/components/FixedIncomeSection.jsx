@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { getBondName } from "../lib/bondName";
 import { callMarketData } from "../lib/useMarketData";
 import ConfirmDialog from "./ConfirmDialog";
+import NumberInput from "./NumberInput";
 
 const categories = ["Tesouro Direto", "CDB", "LCI/LCA", "Debênture", "Outro"];
 const indexers = ["Selic", "CDI", "IPCA", "Prefixado", "Outro"];
@@ -174,8 +175,8 @@ function FixedIncomeSection({ investments = [], onDelete, onSave, embedded = fal
       <label className="form-field" htmlFor={`${formId}-indexer`}>Indexador *<select id={`${formId}-indexer`} name="indexer" onChange={updateField} value={form.indexer}>{indexers.map((indexer) => <option key={indexer}>{indexer}</option>)}</select></label>
       {form.category !== "Tesouro Direto" && ["CDI", "Selic"].includes(form.indexer) && <label className="form-field" htmlFor={`${formId}-percent`}>Percentual do {form.indexer} (%) *<input id={`${formId}-percent`} min="1" name="indexPercent" onChange={updateField} placeholder="Ex.: 115" step="0.01" type="number" value={form.indexPercent} /></label>}
       <label className="form-field" htmlFor={`${formId}-rate`}>{form.indexer === "Prefixado" ? "Taxa ao ano (%)" : "Taxa adicional ao ano (%)"}<input id={`${formId}-rate`} min="0" name="annualRate" onChange={updateField} placeholder="Ex.: 0,15" step="0.01" type="number" value={form.annualRate} /></label>
-      <label className="form-field" htmlFor={`${formId}-amount`}>Valor aplicado *<input id={`${formId}-amount`} min="0.01" name="amountInvested" onChange={updateField} step="0.01" type="number" value={form.amountInvested} /></label>
-      <label className="form-field" htmlFor={`${formId}-current`}>Valor atual<input id={`${formId}-current`} min="0" name="currentAmount" onChange={updateField} placeholder="Em branco: o Moneta calcula" step="0.01" type="number" value={form.currentAmount} /></label>
+      <label className="form-field" htmlFor={`${formId}-amount`}>Valor aplicado *<NumberInput id={`${formId}-amount`} onChange={(amountInvested) => setForm((current) => ({ ...current, amountInvested }))} prefix="R$" value={form.amountInvested} /></label>
+      <label className="form-field" htmlFor={`${formId}-current`}>Valor atual<NumberInput id={`${formId}-current`} onChange={(currentAmount) => setForm((current) => ({ ...current, currentAmount }))} placeholder="Em branco: automático" prefix="R$" value={form.currentAmount} /></label>
       <label className="form-field" htmlFor={`${formId}-purchase-date`}>Data da aplicação *<input id={`${formId}-purchase-date`} name="purchaseDate" onChange={updateField} type="date" value={form.purchaseDate} /></label>
       <label className="form-field" htmlFor={`${formId}-maturity-date`}>Vencimento<input id={`${formId}-maturity-date`} min={form.purchaseDate} name="maturityDate" onChange={updateField} type="date" value={form.maturityDate} /></label>
       <label className="form-field form-field-wide" htmlFor={`${formId}-liquidity`}>Liquidez<input id={`${formId}-liquidity`} name="liquidity" onChange={updateField} placeholder="Ex.: diária ou somente no vencimento" value={form.liquidity} /></label>
