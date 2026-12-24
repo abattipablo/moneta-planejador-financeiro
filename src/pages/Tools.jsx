@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
+import AssetLookup from "../components/AssetLookup";
+import FundFairPrice from "../components/FundFairPrice";
 import GrowthChart from "../components/GrowthChart";
 import NumberInput from "../components/NumberInput";
+import StockCashFlow from "../components/StockCashFlow";
 import { sumYearlyDividends } from "../lib/calculators";
 import { getToday, monthlySeries, roundMoney, shiftMonth } from "../lib/finance";
 import { allTools, getHint, getInitial, runTool, toolGroups } from "../lib/tools";
-import { callMarketData } from "../lib/useMarketData";
+import { fetchAsset } from "../lib/useMarketData";
+import { shiftYear } from "../lib/valuation";
 
 /** Média de gastos dos três últimos meses fechados que tiveram algum gasto. */
 function getMonthlyExpense(transactions) {
@@ -13,48 +17,26 @@ function getMonthlyExpense(transactions) {
   return months.length > 0 ? roundMoney(months.reduce((total, item) => total + item.expense, 0) / months.length) : null;
 }
 
-/** Busca preço e proventos de um código para não precisar digitar. */
-function AssetLookup({ investments, onFound, type }) {
-  const [ticker, setTicker] = useState("");
-  const [message, setMessage] = useState(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const owned = investments.filter((item) => item.type === type);
+/** Preço e proventos de um código, para não precisar digitar. */
+async function findAsset(ticker, type, onFound) {
+  const today = getToday();
+  const asset = await fetchAsset(ticker, type, shiftYear(today, -1));
+  const dividends = sumYearlyDividends(asset.dividends, today);
+  onFound({ price: String(roundMoney(asset.price)), dividends: dividends > 0 ? String(dividends) : "" });
+  return dividends > 0 ? `Preço e proventos de ${ticker} preenchidos.` : `Preço de ${ticker} preenchido. Não encontrei proventos nos últimos 12 meses.`;
+}
 
-  async function handleSearch(event) {
-    event.preventDefault();
-    const code = ticker.trim().toUpperCase();
-    if (!/^[A-Z0-9]{4}\d{1,2}$/.test(code)) {
-      setMessage({ isError: true, text: "Digite o código completo, como PETR4 ou HGLG11." });
-      return;
-    }
-    setMessage(null);
-    setIsLoading(true);
-    const today = getToday();
-    try {
-      const data = await callMarketData({
-        action: "assets", assets: [{ ticker: code, type }], startDate: `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`,
-      });
-      const asset = data.assets.find((item) => item.ticker === code && item.price > 0);
-      if (!asset) throw new Error("Não encontrei esse código. Confira se ele está certo.");
-      const dividends = sumYearlyDividends(asset.dividends, today);
-      onFound({ price: String(roundMoney(asset.price)), dividends: dividends > 0 ? String(dividends) : "" });
-      setMessage({ text: dividends > 0 ? `Preço e proventos de ${code} preenchidos.` : `Preço de ${code} preenchido. Não encontrei proventos nos últimos 12 meses.` });
-    } catch (error) {
-      setMessage({ isError: true, text: error.message });
-    }
-    setIsLoading(false);
-  }
+const customTools = { cashflow: StockCashFlow, gordon: FundFairPrice };
 
+function ToolHeader({ onBack, tool }) {
   return (
-    <form className="form-field tool-lookup" onSubmit={handleSearch}>
-      <label htmlFor="tool-ticker">Buscar pelo código</label>
+    <header className="page-header">
       <div>
-        <input autoComplete="off" id="tool-ticker" list="tool-tickers" maxLength="6" onChange={(event) => setTicker(event.target.value)} placeholder={type === "Ações" ? "Ex.: PETR4" : "Ex.: HGLG11"} type="text" value={ticker} />
-        <button className="secondary-button" disabled={isLoading} type="submit">{isLoading ? "Buscando..." : "Buscar"}</button>
+        <h1>{tool.title}</h1>
+        <p>{tool.summary}</p>
       </div>
-      <datalist id="tool-tickers">{owned.map((item) => <option key={item.id} value={item.ticker}>{item.name}</option>)}</datalist>
-      {message && <small className={message.isError ? "expense-text" : undefined} role={message.isError ? "alert" : "status"}>{message.text}</small>}
-    </form>
+      <button className="secondary-button" onClick={onBack} type="button">Todas as ferramentas</button>
+    </header>
   );
 }
 
@@ -137,6 +119,16 @@ function Tools({ investments, onGetMarketIndicators, transactions }) {
     );
   }
 
+  const CustomTool = customTools[tool.key];
+  if (CustomTool) {
+    return (
+      <section>
+        <ToolHeader onBack={() => openTool(null)} tool={tool} />
+        <CustomTool investments={investments} />
+      </section>
+    );
+  }
+
   const context = { cdi, monthlyExpense: getMonthlyExpense(transactions) };
   const typed = answers[tool.key] ?? {};
   const values = Object.fromEntries(tool.fields.map((field) => [field.key, typed[field.key] ?? getInitial(field, context)]));
@@ -144,16 +136,10 @@ function Tools({ investments, onGetMarketIndicators, transactions }) {
 
   return (
     <section>
-      <header className="page-header">
-        <div>
-          <h1>{tool.title}</h1>
-          <p>{tool.summary}</p>
-        </div>
-        <button className="secondary-button" onClick={() => openTool(null)} type="button">Todas as ferramentas</button>
-      </header>
+      <ToolHeader onBack={() => openTool(null)} tool={tool} />
       <div className="tool-layout">
         <section aria-label="Dados da conta" className="panel tool-fields">
-          {tool.assetType && <AssetLookup investments={investments} key={tool.key} onFound={change} type={tool.assetType} />}
+          {tool.assetType && <AssetLookup investments={investments} key={tool.key} onSearch={(ticker) => findAsset(ticker, tool.assetType, change)} type={tool.assetType} />}
           {tool.fields.map((field) => {
             const id = `tool-${tool.key}-${field.key}`;
             const hint = getHint(field, context);

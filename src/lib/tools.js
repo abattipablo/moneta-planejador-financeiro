@@ -37,8 +37,10 @@ export const toolGroups = [
   {
     title: "Ações e fundos imobiliários",
     tools: [
+      { key: "cashflow", title: "Fluxo de caixa de ação", summary: "Projeta os lucros da empresa e traz para o valor de hoje." },
+      { key: "gordon", title: "Preço justo de FII", summary: "Compara o rendimento do fundo com o Tesouro ou o CDI, mais um prêmio de risco." },
       {
-        key: "fii", title: "Preço justo de FII", summary: "Quanto pagar por cota para receber o rendimento que você quer.",
+        key: "fii", title: "Preço teto de FII", summary: "Quanto pagar por cota para receber o rendimento que você quer.",
         assetType: "Fundos imobiliários",
         fields: [
           money("price", "Preço atual da cota", { optional: true }),

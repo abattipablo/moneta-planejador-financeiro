@@ -433,3 +433,40 @@ p { text-wrap: pretty; }
   .app.sidebar-expanded .nav-item { padding-block: 9px; }
   .sidebar-footer { gap: 8px; }
 }
+
+/* Fluxo de caixa e preço justo de FII. */
+.tool-search { margin-bottom: 14px; }
+.tool-stack { display: grid; min-width: 0; gap: 14px; }
+.tool-stack .panel h2 { margin: 0 0 16px; }
+.tool-layout.is-wide { grid-template-columns: minmax(0,2fr) minmax(0,3fr); }
+.tool-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(140px,45%),1fr)); gap: 10px; margin-bottom: 14px; }
+.tool-facts article { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.tool-facts span { color: var(--muted); font-size: 12px; }
+.tool-facts strong { font-size: 17px; white-space: nowrap; }
+.tool-table-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.tool-stack .panel .tool-table-title h2 { margin: 0; }
+.cashflow-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.cashflow-table :is(th,td) { padding: 9px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.cashflow-table :is(th,td):first-child { padding-left: 0; text-align: left; }
+.cashflow-table :is(th,td):last-child { padding-right: 0; }
+.cashflow-table thead th { color: var(--muted); font-size: 12px; font-weight: 600; }
+.cashflow-table .is-past :is(th,td) { color: var(--muted); font-weight: 500; }
+.cashflow-table .is-past td:is(.income-text) { color: var(--positive); }
+.cashflow-table .is-past td:is(.expense-text) { color: var(--negative); }
+.cashflow-table .is-past + .is-projected :is(th,td) { border-top: 2px dashed var(--moss); }
+.cashflow-table .is-projected th { color: var(--moss); }
+.cashflow-table .number-field { width: 92px; margin-left: auto; border-radius: 11px; }
+.cashflow-table .number-field input { width: 100%; min-width: 0; min-height: 34px; padding: 5px 4px 5px 10px; border: 0; outline: 0; background: transparent; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+.cashflow-table .number-field > span:last-child { padding-right: 10px; }
+.tool-range { width: 100%; margin: 0; accent-color: var(--action); }
+.price-gauge { margin-top: 18px; color: var(--muted); font-size: 12px; }
+.price-gauge > div { display: flex; justify-content: space-between; gap: 8px; }
+.price-gauge-track { position: relative; height: 8px; margin-top: 8px; border-radius: 99px; background: linear-gradient(90deg,var(--negative),var(--line) 50%,var(--positive)); }
+.price-gauge-track i { position: absolute; top: -4px; width: 4px; height: 16px; border-radius: 2px; background: var(--ink); box-shadow: 0 0 0 2px var(--surface); transform: translateX(-50%); }
+.price-gauge p { margin: 12px 0 0; color: var(--ink); font-size: 14px; }
+.tool-steps { margin-top: 14px; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.tool-steps summary { color: var(--ink); font-weight: 600; cursor: pointer; }
+.tool-steps ol { display: grid; gap: 6px; margin: 10px 0 0; padding-left: 18px; }
+@media(max-width:1050px){.tool-layout.is-wide { grid-template-columns: minmax(0,1fr); }}
+@media(max-width:460px){.cashflow-table { font-size: 13px; }.cashflow-table .number-field { width: 80px; }.cashflow-table :is(th,td) { padding-inline: 3px; }}
+.tool-fields .is-full { grid-column: 1 / -1; }

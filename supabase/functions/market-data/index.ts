@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { getAssets, getRates, getTreasury, readAssets, readBonds, readStart } from "./sources.ts";
+import { getAssets, getFundamentals, getRates, getTreasury, readAssets, readBonds, readStart } from "./sources.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -106,6 +106,12 @@ Deno.serve(async (request) => {
       const assets = readAssets(body.assets);
       if (assets.length === 0) return jsonResponse({ error: "Informe ao menos um ativo válido." }, 400);
       return jsonResponse(await getAssets(fetch, Deno.env.get("BRAPI_TOKEN"), assets, readStart(body.startDate)));
+    }
+
+    if (body.action === "fundamentals") {
+      const [asset] = readAssets([{ ticker: body.ticker, type: "Ações" }]);
+      if (!asset) return jsonResponse({ error: "Informe um código válido." }, 400);
+      return jsonResponse(await getFundamentals(fetch, asset.ticker));
     }
 
     if (body.action === "treasury") return jsonResponse(await getTreasury(fetch, readBonds(body.bonds)));

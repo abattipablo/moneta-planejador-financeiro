@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { estimateFixedIncome, getTreasuryTitle } from "./fixedIncomeValue";
 import { supabase } from "./supabase";
+import { adjustForSplits } from "./valuation";
 
 const maxAge = 6 * 60 * 60 * 1000;
 const batchSize = 10;
@@ -17,6 +18,14 @@ export async function callMarketData(body) {
     // Sem corpo legível, fica a mensagem original.
   }
   throw new Error(message === "Ação inválida." ? outdatedMessage : message ?? "Não foi possível consultar o mercado.");
+}
+
+/** Um ativo com os proventos em valores por cota de hoje, já ajustados por desdobramento. */
+export async function fetchAsset(ticker, type, startDate) {
+  const data = await callMarketData({ action: "assets", assets: [{ ticker, type }], startDate });
+  const asset = data.assets.find((item) => item.ticker === ticker && item.price > 0);
+  if (!asset) throw new Error("Não encontrei esse código. Confira se ele está certo.");
+  return { ...asset, dividends: adjustForSplits(asset.dividends, asset.splits) };
 }
 
 function readCache(key) {

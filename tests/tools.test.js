@@ -73,7 +73,7 @@ test("preço justo de ação e de fundo imobiliário", () => {
 
 test("todas as ferramentas aceitam os valores iniciais, vazios e zeros sem quebrar", () => {
   const context = { cdi: 14.9, monthlyExpense: 3200 };
-  for (const item of allTools) {
+  for (const item of allTools.filter((entry) => entry.fields)) {
     const initial = Object.fromEntries(item.fields.map((field) => [field.key, getInitial(field, context)]));
     for (const fill of [null, "", "0", "1", "250000"]) {
       const values = Object.fromEntries(item.fields.map((field) => [field.key, field.options || fill === null ? initial[field.key] : fill]));

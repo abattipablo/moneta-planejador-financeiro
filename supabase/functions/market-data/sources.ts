@@ -5,6 +5,7 @@ type Dividend = { comDate: string; exDate: string | null; payDate: string | null
 type AssetData = {
   ticker: string; name: string | null; price: number | null;
   months: Record<string, number>; dividends: Dividend[];
+  splits: { date: string; factor: number }[];
 };
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
@@ -54,7 +55,10 @@ async function fromYahoo(http: Http, ticker: string, startDate: string): Promise
       ? [{ comDate, exDate, payDate: null, amount: Number((event.amount * factor(exDate)).toFixed(8)), kind: "" }] : [];
   });
   const price = Number(result.meta?.regularMarketPrice);
-  return { ticker, name: result.meta?.longName ?? result.meta?.shortName ?? null, price: price > 0 ? price : null, months, dividends };
+  return { ticker, name: result.meta?.longName ?? result.meta?.shortName ?? null, price: price > 0 ? price : null, months, dividends,
+    splits: splits.filter((split) => split.denominator > 0 && split.numerator > 0)
+      .map((split) => ({ date: isoDate(split.date), factor: split.numerator / split.denominator })),
+  };
 }
 
 /** Proventos da brapi, com data-com e pagamento. Depende do plano: sem acesso, o mapa volta vazio. */
@@ -116,7 +120,7 @@ async function fromBinance(http: Http, ticker: string, startDate: string): Promi
     ]);
     months = Object.fromEntries(Object.entries(coin).filter(([month]) => dollar[month]).map(([month, price]) => [month, price * dollar[month]]));
   }
-  return { ticker, name: cryptoNames[ticker] ?? ticker, price: months[Object.keys(months).sort().at(-1) ?? ""] ?? null, months, dividends: [] };
+  return { ticker, name: cryptoNames[ticker] ?? ticker, price: months[Object.keys(months).sort().at(-1) ?? ""] ?? null, months, dividends: [], splits: [] };
 }
 
 export async function getAssets(http: Http, token: string | undefined, assets: Asset[], startDate: string) {
@@ -136,9 +140,63 @@ export async function getAssets(http: Http, token: string | undefined, assets: A
       return;
     }
     errors.push(ticker);
-    if (official) found.push({ ticker, name: null, price: null, months: {}, dividends: official });
+    if (official) found.push({ ticker, name: null, price: null, months: {}, dividends: official, splits: [] });
   });
   return { assets: found, errors, updatedAt: new Date().toISOString() };
+}
+
+// Quantas ações formam cada unit. As contas da empresa vêm por ação e o preço, por unit.
+const sharesPerUnit: Record<string, number> = { ALUP11: 3, BPAC11: 3, ENGI11: 5, KLBN11: 5, SANB11: 2, SAPR11: 5, TAEE11: 3 };
+
+/** Lucro por ano, patrimônio e quantidade de ações, em reais. */
+export async function getFundamentals(http: Http, ticker: string) {
+  const types = [
+    "annualNetIncomeCommonStockholders", "annualOrdinarySharesNumber", "trailingNetIncomeCommonStockholders",
+    "quarterlyStockholdersEquity", "quarterlyOrdinarySharesNumber", "quarterlyTreasurySharesNumber",
+  ];
+  const now = Math.floor(Date.now() / 1000);
+  const url = new URL(`https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${ticker}.SA`);
+  url.searchParams.set("symbol", `${ticker}.SA`);
+  url.searchParams.set("type", types.join(","));
+  url.searchParams.set("period1", String(now - 7 * 365 * 86400));
+  url.searchParams.set("period2", String(now));
+  const found: Record<string, { date: string; value: number; currency: string }[]> = {};
+  // deno-lint-ignore no-explicit-any
+  for (const item of ((await getJson(http, url)).timeseries?.result ?? []) as any[]) {
+    const type = item.meta?.type?.[0];
+    // deno-lint-ignore no-explicit-any
+    found[type] = (item[type] ?? []).filter((row: any) => typeof row?.reportedValue?.raw === "number")
+      // deno-lint-ignore no-explicit-any
+      .map((row: any) => ({ date: row.asOfDate, value: row.reportedValue.raw, currency: row.currencyCode ?? "BRL" }))
+      .sort((first: { date: string }, second: { date: string }) => first.date.localeCompare(second.date));
+  }
+  const profits = found.annualNetIncomeCommonStockholders ?? [];
+  if (profits.length === 0) throw new Error("Não encontrei os lucros dessa empresa.");
+
+  // Algumas empresas, como Petrobras e Vale, publicam em dólar.
+  const currency = profits.at(-1)!.currency;
+  let rate = 1;
+  if (currency !== "BRL") {
+    const quote = await getJson(http, `https://query1.finance.yahoo.com/v8/finance/chart/${currency}BRL=X?range=5d&interval=1d`);
+    rate = Number(quote.chart?.result?.[0]?.meta?.regularMarketPrice);
+    if (!(rate > 0)) throw new Error("Não consegui o câmbio para converter os lucros.");
+  }
+  const unit = sharesPerUnit[ticker] ?? 1;
+  const hasUnknownUnit = ticker.endsWith("11") && !sharesPerUnit[ticker];
+  const last = (type: string) => found[type]?.at(-1)?.value ?? null;
+  const toUnits = (shares: number | null) => shares === null || hasUnknownUnit ? null : shares / unit;
+  const toReais = (value: number | null) => value === null ? null : value * rate;
+  const sharesByYear = new Map((found.annualOrdinarySharesNumber ?? []).map((row) => [row.date.slice(0, 4), row.value]));
+  return {
+    ticker, currency, unit, hasUnknownUnit,
+    years: profits.map((row) => ({
+      year: Number(row.date.slice(0, 4)), profit: row.value * rate, shares: toUnits(sharesByYear.get(row.date.slice(0, 4)) ?? null),
+    })),
+    trailingProfit: toReais(last("trailingNetIncomeCommonStockholders")),
+    equity: toReais(last("quarterlyStockholdersEquity")),
+    shares: toUnits(last("quarterlyOrdinarySharesNumber")),
+    treasuryShares: toUnits(last("quarterlyTreasurySharesNumber")),
+  };
 }
 
 const treasuryUrl = "https://www.tesourotransparente.gov.br/ckan/dataset/df56aa42-484a-4a59-8184-7676580c81e3/resource/796d2059-14e9-44e3-80c9-2d9e30b405c1/download/precotaxatesourodireto.csv";
