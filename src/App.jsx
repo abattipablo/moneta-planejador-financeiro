@@ -6,6 +6,7 @@ import Accounts from "./pages/Accounts";
 import Alerts from "./pages/Alerts";
 import Auth from "./pages/Auth";
 import Budgets from "./pages/Budgets";
+import Export from "./pages/Export";
 import Goals from "./pages/Goals";
 import Investments from "./pages/Investments";
 import OpenFinance from "./pages/OpenFinance";
@@ -1295,6 +1296,18 @@ function App() {
             onSync={() => syncBank()}
             onViewTransactions={openTransactions}
             syncStatus={syncStatus}
+            transactions={transactions}
+            userId={userId}
+          />
+        )}
+
+        {activePage === "Exportar" && (
+          <Export
+            accounts={accounts}
+            fixedIncomeInvestments={fixedIncomeInvestments}
+            investmentOperations={investmentOperations}
+            investments={investments}
+            market={market}
             transactions={transactions}
             userId={userId}
           />

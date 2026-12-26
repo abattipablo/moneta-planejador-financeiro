@@ -3,6 +3,7 @@ import CategoryReview from "../components/CategoryReview";
 import ConfirmDialog from "../components/ConfirmDialog";
 import NumberInput from "../components/NumberInput";
 import TransactionItem from "../components/TransactionItem";
+import { downloadCsv } from "../lib/downloadCsv";
 import { buildCsv, formatDate, formatMoney, formatMonth, getToday, merchantKey, normalizeText, sumType } from "../lib/finance";
 
 const pageSize = 100;
@@ -113,12 +114,7 @@ function Transactions({
   }
 
   function handleExport() {
-    const url = URL.createObjectURL(new Blob([buildCsv(filtered, accounts)], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `moneta-${filters.month || getToday()}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadCsv(buildCsv(filtered, accounts), `moneta-${filters.month || getToday()}.csv`);
   }
 
   async function handleIgnore(transaction) {

@@ -170,18 +170,24 @@ export function getMonthlyGoal(goal, today = getToday()) {
   return missing / Math.max(1, (year - currentYear) * 12 + month - currentMonth);
 }
 
+// Textos que começam com estes sinais seriam executados como fórmula pela planilha.
+export function csvCell(value) {
+  const text = String(value ?? "");
+  return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
+}
+
+/** Ponto e vírgula e marca de UTF-8, como o Excel em português espera. */
+export function toCsv(headers, rows) {
+  return `\ufeff${[headers, ...rows].map((row) => row.join(";")).join("\r\n")}`;
+}
+
 export function buildCsv(transactions, accounts) {
   const names = new Map(accounts.map((account) => [account.id, account.name]));
   const types = { income: "Receita", expense: "Despesa", investment: "Investimento" };
-  // Textos que começam com estes sinais seriam executados como fórmula pela planilha.
-  const cell = (value) => {
-    const text = String(value ?? "");
-    return `"${(/^[=+\-@\t\r]/.test(text) ? `'${text}` : text).replaceAll('"', '""')}"`;
-  };
   const lines = transactions.map((item) => [
-    cell(formatDate(item.date)), cell(item.description), cell(item.category), cell(types[item.type]),
-    cell(names.get(item.accountId)), signedValue(item).toFixed(2).replace(".", ","),
-    cell(countsInBudget(item) ? "Sim" : "Não"), cell(item.note),
-  ].join(";"));
-  return `\ufeff${["Data;Descrição;Categoria;Tipo;Conta;Valor;Conta no orçamento;Observação", ...lines].join("\r\n")}`;
+    csvCell(formatDate(item.date)), csvCell(item.description), csvCell(item.category), csvCell(types[item.type]),
+    csvCell(names.get(item.accountId)), signedValue(item).toFixed(2).replace(".", ","),
+    csvCell(countsInBudget(item) ? "Sim" : "Não"), csvCell(item.note),
+  ]);
+  return toCsv(["Data", "Descrição", "Categoria", "Tipo", "Conta", "Valor", "Conta no orçamento", "Observação"], lines);
 }

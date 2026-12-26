@@ -511,3 +511,11 @@ p { text-wrap: pretty; }
 .alert-option small { color: var(--muted); font-size: 13px; line-height: 1.45; }
 .alert-option input { width: 22px; height: 22px; flex: 0 0 auto; accent-color: var(--positive); }
 @media(max-width:760px){.month-forecast { grid-template-columns: minmax(0,1fr); }}
+
+/* Página Exportar. */
+.export-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; margin-top: 16px; }
+.export-fields .form-field { min-width: 0; }
+.export-fields .form-field :is(input,select) { min-width: 0; }
+.export-wide { grid-column: 1 / -1; }
+.alert-panels .panel > p.expense-text { color: var(--negative); }
+@media(max-width:460px) { .export-fields { grid-template-columns: minmax(0,1fr); } }

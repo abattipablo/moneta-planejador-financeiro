@@ -19,6 +19,7 @@ O projeto permite registrar receitas, despesas e investimentos, acompanhar o res
 - Previsão de quanto deve sobrar no fim do mês, com faturas, recorrências, receitas e proventos.
 - Avisos no celular de preço-alvo, proventos, faturas e orçamentos, mesmo com o app fechado.
 - Lançamentos com busca, filtros por mês, tipo, categoria e conta, e exportação em CSV.
+- Exportação em CSV de receitas, despesas, compras, vendas, renda fixa e proventos, com filtros por período, tipo, conta, categoria e ativo.
 - Recorrências encontradas automaticamente, com aviso quando uma cobrança sobe de preço.
 - Resumo de receitas, despesas, saldo e taxa de economia.
 - Gráfico mensal de receitas e despesas e despesas por categoria.
