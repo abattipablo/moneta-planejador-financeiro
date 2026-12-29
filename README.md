@@ -16,7 +16,7 @@ O projeto permite registrar receitas, despesas e investimentos, acompanhar o res
 
 - Gastos do banco e dos cartões importados pelo Open Finance ([como ativar](OPEN_FINANCE.md)).
 - Visão Geral com patrimônio, comparação com o mês anterior e próximos vencimentos.
-- Previsão de quanto deve sobrar no fim do mês, com faturas, recorrências, receitas e proventos.
+- Previsão de quanto deve sobrar no fim do mês, com recorrências, receitas, proventos e as faturas já abertas, mesmo as que vencem no mês seguinte.
 - Avisos no celular de preço-alvo, proventos, faturas e orçamentos, mesmo com o app fechado.
 - Lançamentos com busca, filtros por mês, tipo, categoria e conta, e exportação em CSV.
 - Exportação em CSV de receitas, despesas, compras, vendas, renda fixa e proventos, com filtros por período, tipo, conta, categoria e ativo.
