@@ -519,3 +519,11 @@ p { text-wrap: pretty; }
 .export-wide { grid-column: 1 / -1; }
 .alert-panels .panel > p.expense-text { color: var(--negative); }
 @media(max-width:460px) { .export-fields { grid-template-columns: minmax(0,1fr); } }
+
+/* Compras parceladas, em Recorrências. */
+.installment-row { grid-template-columns: minmax(0,2fr) repeat(3,minmax(0,1fr)); }
+.installment-row strong { overflow-wrap: anywhere; }
+@media(max-width:760px) {
+  .installment-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .installment-row > div:nth-child(even) { text-align: right; }
+}

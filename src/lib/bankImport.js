@@ -11,6 +11,11 @@ function readTransactions(rows) {
   ));
 }
 
+function readInstallments(rows) {
+  return rows.filter((row) => typeof row?.id === "string" && isCents(row.amount) &&
+    Number.isInteger(row.number) && Number.isInteger(row.count) && row.number >= 1 && row.count >= 2 && row.number <= row.count);
+}
+
 /** Confere a resposta da API do Moneta Pocket. Os valores chegam em centavos. */
 export function readBankFeed(feed) {
   if (!Array.isArray(feed?.accounts)) throw new Error("O banco enviou dados em um formato inesperado.");
@@ -20,13 +25,14 @@ export function readBankFeed(feed) {
       balance: Number.isSafeInteger(account.balance) ? account.balance / 100 : null,
       info: null, transactions: readTransactions(account.transactions),
     })),
-    ...(feed.cards ?? []).map(({ pending, transactions, ...card }) => ({
+    ...(feed.cards ?? []).map(({ installments, pending, transactions, ...card }) => ({
       id: card.id, name: card.name, kind: "card", balance: null,
       info: {
         bills: card.bills ?? [], due: card.due ?? null, estimatedOpen: card.estimatedOpen ?? null,
         last4: card.last4 ?? null, limit: card.limit ?? null, unavailable: Boolean(card.unavailable),
         // API antiga não envia a lista: null separa "não sei" de "nenhuma pendente".
         pending: Array.isArray(pending) ? readTransactions(pending) : null,
+        installments: Array.isArray(installments) ? readInstallments(installments) : null,
       },
       transactions: readTransactions(transactions),
     })),

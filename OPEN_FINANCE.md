@@ -32,6 +32,7 @@ Nenhuma senha ou token fica no navegador. A função só responde ao e-mail do d
 - Transferências entre contas próprias, resgates e pagamentos de fatura mexem no saldo, mas não contam como receita ou gasto.
 - Compras no cartão contam no dia da compra. No Pocket, contam no mês da fatura, então os totais mensais dos dois podem ser diferentes.
 - Compras do cartão que o banco ainda não confirmou aparecem como **Pendente no banco** e já contam nos orçamentos. Elas não são gravadas: a cada atualização a lista é trocada, e a compra confirmada entra no lugar.
+- As compras parceladas da fatura aberta aparecem em **Recorrências**, com o número da parcela. O total é o valor da parcela vezes a quantidade.
 - Estornos do cartão não vêm na API do Pocket e precisam ser lançados à mão.
 - Lançamentos do banco não são excluídos, porque voltariam na próxima importação. Use **Desconsiderar** para tirar do orçamento.
 
