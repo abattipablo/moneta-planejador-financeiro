@@ -527,3 +527,46 @@ p { text-wrap: pretty; }
   .installment-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .installment-row > div:nth-child(even) { text-align: right; }
 }
+
+/* Abas entre páginas do mesmo item do menu. */
+.page-tabs { display: flex; width: fit-content; max-width: 100%; gap: 5px; margin-bottom: 22px; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--sand); }
+.page-tabs .entry-tab { min-height: 40px; }
+@media(max-width:540px) {
+  .page-tabs { width: 100%; }
+  .page-tabs .entry-tab { min-width: 0; flex: 1 1 auto; padding-inline: 6px; }
+}
+
+/* Linha da meta por cima das colunas. As medidas de baixo são o rótulo, o espaço e a base das barras. */
+.wealth-columns.has-target { position: relative; }
+.has-target .wealth-column { grid-template-columns: minmax(0,1fr); }
+.has-target .wealth-column small { height: 15px; line-height: 15px; }
+.wealth-target { position: absolute; inset: 0 0 22px; pointer-events: none; }
+.wealth-target i { position: absolute; right: 0; left: 0; border-top: 2px dashed var(--ink); }
+.wealth-legend .wealth-target-key { width: 14px; height: 0; border-top: 2px dashed var(--ink); border-radius: 0; vertical-align: middle; }
+
+/* Orçamentos sugeridos e ritmo do mês. */
+.budget-suggestions,.goal-reserve { margin-block: 14px 0; }
+.suggestion-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,150px); align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.suggestion-row label { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.suggestion-row input[type="checkbox"] { width: 22px; height: 22px; flex: 0 0 auto; accent-color: var(--positive); }
+.suggestion-row span { min-width: 0; }
+.suggestion-row label small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; }
+.budget-suggestions .form-actions { align-items: center; margin-top: 16px; }
+.budget-pace { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.budget-pace.is-warning strong { color: var(--ochre-ink); }
+
+/* Simulação das metas e da aposentadoria. */
+.goal-plan { display: grid; gap: 10px; }
+.goal-plan label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; font-size: 14px; }
+.goal-plan label strong { font-size: 18px; white-space: nowrap; }
+.goal-plan input[type="range"] { width: 100%; height: 28px; margin: 0; accent-color: var(--positive); cursor: pointer; }
+.goal-plan p { margin: 0; font-size: 14px; line-height: 1.5; }
+.goal-plan .tool-chart { margin-top: 4px; }
+.goal-card { grid-template-rows: none; }
+.goal-actions { grid-row: auto; flex-wrap: wrap; }
+.goal-source-note { align-content: start; margin: 0; }
+.goal-source-note span { font-weight: 500; }
+.retirement-result .goal-progress { margin-top: 14px; background: var(--sand); }
+.retirement-result .goal-plan { margin-top: 18px; }
+.retirement-result > .income-text { color: var(--positive); }
+.retirement-result > .expense-text { color: var(--negative); }

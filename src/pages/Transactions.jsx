@@ -4,7 +4,7 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import NumberInput from "../components/NumberInput";
 import TransactionItem from "../components/TransactionItem";
 import { downloadCsv } from "../lib/downloadCsv";
-import { buildCsv, formatDate, formatMoney, formatMonth, getToday, merchantKey, normalizeText, sumType } from "../lib/finance";
+import { filterByPeriod, buildCsv, formatDate, formatMoney, formatMonth, getToday, merchantKey, normalizeText, sumType } from "../lib/finance";
 
 const pageSize = 100;
 
@@ -89,8 +89,10 @@ function Transactions({
   const months = [...new Set(transactions.map((item) => item.date?.slice(0, 7)).filter(Boolean))].sort().reverse();
   const usedCategories = [...new Set(transactions.map((item) => item.category))].sort((first, second) => first.localeCompare(second, "pt-BR"));
   const search = normalizeText(filters.search);
-  const filtered = transactions.filter((item) => (
-    (!filters.month || item.date?.startsWith(filters.month)) &&
+  const isDayRange = filters.month.startsWith("days:");
+  const inPeriod = isDayRange ? filterByPeriod(transactions, filters.month) : transactions;
+  const filtered = inPeriod.filter((item) => (
+    (!filters.month || isDayRange || item.date?.startsWith(filters.month)) &&
     (!filters.type || item.type === filters.type) &&
     (!filters.category || item.category === filters.category) &&
     (!filters.accountId || item.accountId === filters.accountId) &&
@@ -114,7 +116,7 @@ function Transactions({
   }
 
   function handleExport() {
-    downloadCsv(buildCsv(filtered, accounts), `moneta-${filters.month || getToday()}.csv`);
+    downloadCsv(buildCsv(filtered, accounts), `moneta-${filters.month.replace(":", "-").replace("days", "dias") || getToday()}.csv`);
   }
 
   async function handleIgnore(transaction) {
@@ -414,9 +416,10 @@ function Transactions({
               />
             </label>
             <label className="form-field">
-              Mês
+              Período
               <select onChange={(event) => changeFilter("month", event.target.value)} value={filters.month}>
                 <option value="">Todos</option>
+                {[30, 60, 90].map((days) => <option key={days} value={`days:${days}`}>Últimos {days} dias</option>)}
                 {months.map((month) => <option key={month} value={month}>{formatMonth(month)}</option>)}
               </select>
             </label>

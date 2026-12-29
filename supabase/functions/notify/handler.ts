@@ -134,6 +134,7 @@ export function createNotifyHandler(env: Env, http: Http = fetch, runLater: (tas
       transactions: [...getPendingTransactions(accounts, transactions), ...transactions],
       prices: Object.fromEntries(priced.map((item) => [item.ticker, item.price])),
       budgets: budgets.map((row) => ({ category: row.category, month: row.month, limitAmount: Number(row.limit_amount) })),
+      budgetMonth: user.user_metadata?.budget_month ?? null,
     });
 
     const remember = (keys: string[]) => write("POST", "notification_log?on_conflict=user_id,key",

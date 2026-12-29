@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  buildCsv, countsInBudget, filterByPeriod, findRecurring, getAccountBalance, getCardBill, getMonthlyGoal, getUpcoming, shiftMonth, sumType,
+  buildCsv, countsInBudget, filterByPeriod, findRecurring, getAccountBalance, getCardBill, getUpcoming, shiftMonth, sumType,
 } from "../src/lib/finance.js";
 
 const today = "2026-12-23";
@@ -46,12 +46,10 @@ test("fatura em aberto desconta o que já foi pago e entra nos próximos vencime
   assert.equal(getCardBill({ bankInfo: { bills: [], estimatedOpen: 1000, due: "2026-11-01" } }, today).due, null);
 });
 
-test("períodos atravessam a virada do ano e a meta calcula o valor mensal", () => {
+test("períodos atravessam a virada do ano", () => {
   assert.equal(shiftMonth("2026-01", -1), "2025-12");
   const items = ["2025-10-31", "2025-11-01", "2026-01-31", "2026-02-01"].map((date) => ({ date }));
   assert.equal(filterByPeriod(items, "range:3", "2026-01-15").length, 2);
-  assert.equal(getMonthlyGoal({ targetAmount: 1000, savedAmount: 400, deadline: "2027-03-10" }, today), 200);
-  assert.equal(getMonthlyGoal({ targetAmount: 1000, savedAmount: 1000, deadline: "2027-03-10" }, today), null);
 });
 
 test("CSV escapa aspas e não deixa descrição virar fórmula", () => {

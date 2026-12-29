@@ -7,16 +7,9 @@ import SaveTarget from "../components/SaveTarget";
 import StockCashFlow from "../components/StockCashFlow";
 import { describeSource, loadAsset } from "../lib/assetSnapshots";
 import { sumYearlyDividends } from "../lib/calculators";
-import { formatDate, formatMoney, getToday, monthlySeries, roundMoney, shiftMonth } from "../lib/finance";
+import { formatDate, formatMoney, getMonthlyExpense, getToday, roundMoney } from "../lib/finance";
 import { allTools, getHint, getInitial, runTool, toolGroups } from "../lib/tools";
 import { targetSources } from "../lib/priceTargets";
-
-/** Média de gastos dos três últimos meses fechados que tiveram algum gasto. */
-function getMonthlyExpense(transactions) {
-  const lastMonth = shiftMonth(getToday().slice(0, 7), -1);
-  const months = monthlySeries(transactions, lastMonth, 3).filter((item) => item.expense > 0);
-  return months.length > 0 ? roundMoney(months.reduce((total, item) => total + item.expense, 0) / months.length) : null;
-}
 
 /** Preço e proventos de um código, para não precisar digitar. */
 async function findAsset(ticker, type, force, onFound) {

@@ -3,7 +3,7 @@ import MonthForecast from "../components/MonthForecast";
 import MonthlyChart from "../components/MonthlyChart";
 import TransactionItem from "../components/TransactionItem";
 import {
-  CARD_TYPE, expensesByCategory, filterByPeriod, formatDate, formatMoney, formatMonth, getAccountBalance,
+  addDays, CARD_TYPE, expensesByCategory, filterByPeriod, formatDate, formatMoney, formatMonth, getAccountBalance,
   getCardBill, getToday, getUpcoming, monthlySeries, shiftMonth, sumType,
 } from "../lib/finance";
 import { buildPortfolio } from "../lib/investmentPortfolio";
@@ -12,14 +12,22 @@ function getPeriodLabel(period) {
   const [type, value] = period.split(":");
   if (type === "month") return formatMonth(value);
   if (type === "range") return value === "12" ? "últimos 12 meses" : `últimos ${value} meses`;
+  if (type === "days") return `últimos ${value} dias`;
   return value;
 }
 
-function Comparison({ current, previous }) {
+function Comparison({ current, label, previous }) {
   if (!previous) return null;
   const change = Math.round((current / previous - 1) * 100);
-  if (change === 0) return <small>Igual ao mês anterior</small>;
-  return <small>{Math.abs(change)}% {change > 0 ? "a mais" : "a menos"} que no mês anterior</small>;
+  if (change === 0) return <small>Igual {label === "mês anterior" ? "ao mês anterior" : `aos ${label}`}</small>;
+  return <small>{Math.abs(change)}% {change > 0 ? "a mais" : "a menos"} que {label === "mês anterior" ? "no mês anterior" : `nos ${label}`}</small>;
+}
+
+/** Só compara quando o histórico cobre o período anterior inteiro, para não parecer que o gasto subiu. */
+function getPreviousDays(transactions, count, today) {
+  const start = addDays(today, 1 - count * 2);
+  if (!transactions.some((item) => item.date && item.date <= start)) return [];
+  return filterByPeriod(transactions, `days:${count}`, addDays(today, -count));
 }
 
 function Overview({
@@ -50,7 +58,8 @@ function Overview({
   const previousItems = isMonth
     ? filterByPeriod(transactions, `month:${shiftMonth(periodValue, -1)}`, today)
       .filter((item) => periodValue !== currentMonth || item.date.slice(8) <= today.slice(8))
-    : [];
+    : periodType === "days" ? getPreviousDays(transactions, Number(periodValue), today) : [];
+  const previousLabel = isMonth ? "mês anterior" : `${periodValue} dias anteriores`;
   const categories = expensesByCategory(items);
   const categoryTotal = categories.reduce((total, item) => total + item.total, 0);
 
@@ -90,6 +99,9 @@ function Overview({
                 {months.map((month) => <option key={month} value={`month:${month}`}>{formatMonth(month)}</option>)}
               </optgroup>
               <optgroup label="Períodos">
+                <option value="days:30">Últimos 30 dias</option>
+                <option value="days:60">Últimos 60 dias</option>
+                <option value="days:90">Últimos 90 dias</option>
                 <option value="range:3">Últimos 3 meses</option>
                 <option value="range:6">Últimos 6 meses</option>
                 <option value="range:12">Últimos 12 meses</option>
@@ -134,12 +146,12 @@ function Overview({
         <article className="summary-card">
           <span>Receitas</span>
           <strong className="income-text">{formatMoney(income)}</strong>
-          <Comparison current={income} previous={sumType(previousItems, "income")} />
+          <Comparison current={income} label={previousLabel} previous={sumType(previousItems, "income")} />
         </article>
         <article className="summary-card">
           <span>Despesas</span>
           <strong className="expense-text">{formatMoney(expense)}</strong>
-          <Comparison current={expense} previous={sumType(previousItems, "expense")} />
+          <Comparison current={expense} label={previousLabel} previous={sumType(previousItems, "expense")} />
         </article>
         <article className="summary-card">
           <span>Saldo do período</span>
@@ -186,7 +198,7 @@ function Overview({
               {categories.slice(0, 8).map((item) => (
                 <button
                   key={item.category}
-                  onClick={() => onViewTransactions({ category: item.category, type: "expense", month: isMonth ? periodValue : "" })}
+                  onClick={() => onViewTransactions({ category: item.category, type: "expense", month: isMonth ? periodValue : periodType === "days" ? period : "" })}
                   title={`Ver lançamentos de ${item.category}`}
                   type="button"
                 >

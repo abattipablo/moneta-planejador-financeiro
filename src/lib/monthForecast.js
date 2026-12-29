@@ -1,16 +1,11 @@
 import {
   addDays, CARD_TYPE, countsInBudget, findRecurring, getAccountBalance, getCardBill, merchantKey, roundMoney, shiftMonth, signedValue,
 } from "./finance.js";
+import { median } from "./budgets.js";
 
 // Fim de semana e feriado atrasam cobranças e salários: até aqui, o item ainda é esperado.
 const lateDays = 5;
 const ignoredIncome = ["Proventos", "Reembolsos", "Investimentos"];
-
-function median(values) {
-  const sorted = [...values].sort((first, second) => first - second);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length === 0 ? 0 : sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-}
 
 const getMonthEnd = (month) => addDays(`${shiftMonth(month, 1)}-01`, -1);
 

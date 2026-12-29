@@ -71,6 +71,10 @@ export function getAccountBalance(account, transactions, today = getToday()) {
 
 export function filterByPeriod(transactions, period, today = getToday()) {
   const [type, value] = period.split(":");
+  if (type === "days") {
+    const start = addDays(today, 1 - Number(value));
+    return transactions.filter((item) => item.date >= start && item.date <= today);
+  }
   if (type !== "range") return transactions.filter((item) => item.date?.startsWith(value));
   const month = today.slice(0, 7);
   const first = shiftMonth(month, 1 - Number(value));
@@ -161,15 +165,6 @@ export function getUpcoming(accounts, transactions, today = getToday(), days = 3
     .sort((first, second) => first.date.localeCompare(second.date));
 }
 
-/** Quanto guardar por mês para chegar na meta até o prazo. */
-export function getMonthlyGoal(goal, today = getToday()) {
-  const missing = roundMoney(goal.targetAmount - goal.savedAmount);
-  if (missing <= 0 || !goal.deadline || goal.deadline < today) return null;
-  const [year, month] = goal.deadline.split("-").map(Number);
-  const [currentYear, currentMonth] = today.split("-").map(Number);
-  return missing / Math.max(1, (year - currentYear) * 12 + month - currentMonth);
-}
-
 // Textos que começam com estes sinais seriam executados como fórmula pela planilha.
 export function csvCell(value) {
   const text = String(value ?? "");
@@ -190,4 +185,11 @@ export function buildCsv(transactions, accounts) {
     csvCell(countsInBudget(item) ? "Sim" : "Não"), csvCell(item.note),
   ]);
   return toCsv(["Data", "Descrição", "Categoria", "Tipo", "Conta", "Valor", "Conta no orçamento", "Observação"], lines);
+}
+
+/** Média de gastos dos três últimos meses fechados que tiveram algum gasto. */
+export function getMonthlyExpense(transactions) {
+  const lastMonth = shiftMonth(getToday().slice(0, 7), -1);
+  const months = monthlySeries(transactions, lastMonth, 3).filter((item) => item.expense > 0);
+  return months.length > 0 ? roundMoney(months.reduce((total, item) => total + item.expense, 0) / months.length) : null;
 }
