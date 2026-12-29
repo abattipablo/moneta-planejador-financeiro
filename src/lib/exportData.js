@@ -45,7 +45,7 @@ export function buildExportRows({ accounts, dividends, fixedIncome, investments,
     ...transactions.map((item) => ({
       key: item.type, date: item.date, description: item.description, category: item.category,
       accountId: item.accountId, account: accountNames.get(item.accountId), value: signedValue(item),
-      inBudget: countsInBudget(item), status: countsInBudget(item) ? "Conta no orçamento" : "Fora do orçamento", note: item.note,
+      inBudget: countsInBudget(item), status: countsInBudget(item) ? "Conta no orçamento" : "Fora do orçamento", note: item.isPending ? "Compra pendente no banco" : item.note,
     })),
     ...operations.map((item) => {
       const asset = assets.get(item.investmentId);

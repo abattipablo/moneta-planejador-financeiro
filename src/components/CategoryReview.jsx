@@ -10,7 +10,7 @@ function CategoryReview({ onSave, transactions }) {
   const [visibleCount, setVisibleCount] = useState(pageSize);
   const [error, setError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const groups = useMemo(() => groupUncategorized(transactions), [transactions]);
+  const groups = useMemo(() => groupUncategorized(transactions.filter((item) => !item.isPending)), [transactions]);
   const total = groups.reduce((sum, group) => sum + group.ids.length, 0);
   const suggested = groups.filter((group) => group.suggestion !== "Outros").length;
   const visible = groups.slice(0, visibleCount);

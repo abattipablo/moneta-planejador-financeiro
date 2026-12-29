@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import BottomNav from "./components/BottomNav.jsx";
 import Sidebar from "./components/Sidebar";
@@ -20,7 +20,7 @@ import { readLocalGoals } from "./lib/portfolioGoals";
 import { useProfileItem } from "./lib/useProfileItem";
 import { usePriceTargets } from "./lib/usePriceTargets";
 import { bankInvestmentsKey, readBankInvestments } from "./lib/bankInvestments";
-import { getOpeningBalance, planBankImport, readBankFeed } from "./lib/bankImport";
+import { getOpeningBalance, getPendingTransactions, planBankImport, readBankFeed } from "./lib/bankImport";
 import { CARD_TYPE, allCategories, baseCategories, getToday, merchantKey } from "./lib/finance";
 import { supabase } from "./lib/supabase";
 import { callMarketData, useMarketData } from "./lib/useMarketData";
@@ -189,6 +189,9 @@ function App() {
   const [investmentQuotes, setInvestmentQuotes] = useState({});
   const [fixedIncomeInvestments, setFixedIncomeInvestments] = useState([]);
   const [transactions, setTransactions] = useState([]);
+  // As pendentes entram nas telas e nas somas, mas não podem ser editadas nem gravadas.
+  const allTransactions = useMemo(() => [...getPendingTransactions(accounts, transactions), ...transactions]
+    .sort((first, second) => (second.date ?? "").localeCompare(first.date ?? "")), [accounts, transactions]);
   const [session, setSession] = useState(null);
   const [isLoadingSession, setIsLoadingSession] = useState(true);
   const [isLoadingData, setIsLoadingData] = useState(false);
@@ -1296,7 +1299,7 @@ function App() {
             onSync={() => syncBank()}
             onViewTransactions={openTransactions}
             syncStatus={syncStatus}
-            transactions={transactions}
+            transactions={allTransactions}
             userId={userId}
           />
         )}
@@ -1308,7 +1311,7 @@ function App() {
             investmentOperations={investmentOperations}
             investments={investments}
             market={market}
-            transactions={transactions}
+            transactions={allTransactions}
             userId={userId}
           />
         )}
@@ -1327,7 +1330,7 @@ function App() {
             onToggleIgnored={handleToggleIgnored}
             onUpdateTransaction={handleUpdateTransaction}
             onViewAccounts={() => setActivePage("Contas")}
-            transactions={transactions}
+            transactions={allTransactions}
           />
         )}
 
@@ -1351,7 +1354,7 @@ function App() {
             onCopyBudgets={handleCopyBudgets}
             onDeleteBudget={handleDeleteBudget}
             onUpdateBudget={handleUpdateBudget}
-            transactions={transactions}
+            transactions={allTransactions}
           />
         )}
 
@@ -1359,7 +1362,7 @@ function App() {
           <Recurring
             accounts={accounts}
             onViewTransactions={openTransactions}
-            transactions={transactions}
+            transactions={allTransactions}
           />
         )}
 
@@ -1387,7 +1390,7 @@ function App() {
             investments={investments}
             onGetMarketIndicators={handleGetMarketIndicators}
             priceTargets={priceTargets}
-            transactions={transactions}
+            transactions={allTransactions}
           />
         )}
 

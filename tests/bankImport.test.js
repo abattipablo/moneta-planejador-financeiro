@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getOpeningBalance, planBankImport, readBankFeed } from "../src/lib/bankImport.js";
+import { getOpeningBalance, getPendingTransactions, planBankImport, readBankFeed } from "../src/lib/bankImport.js";
 import { getAccountBalance } from "../src/lib/finance.js";
 
 const row = (id, extra = {}) =>
@@ -59,4 +59,19 @@ test("saldo inicial faz a conta fechar com o banco, inclusive no negativo", () =
 test("recusa resposta em formato inesperado", () => {
   assert.throws(() => readBankFeed({ error: "x" }), /formato inesperado/);
   assert.equal(feed([row("ruim", { amount: 1.5 }), row("sem-data", { date: null })])[0].transactions.length, 0);
+});
+
+test("compra pendente aparece uma vez só e some quando a confirmada chega ou já foi digitada", () => {
+  const load = (pending) => readBankFeed({ accounts: [], cards: [{ id: "c1", name: "Cartão", transactions: [], pending }] })[0].info;
+  const bankInfo = load([row("p1", { category: "Groceries" }), row("p2", { amount: 500 }), row("ruim", { amount: 1.5 })]);
+  const card = [{ id: "cartao", bankInfo }];
+  const pending = getPendingTransactions(card, []);
+  assert.deepEqual(pending.map((item) => [item.externalId, item.value, item.type, item.accountId, item.isPending]), [
+    ["p1", 19.9, "expense", "cartao", true], ["p2", 5, "expense", "cartao", true],
+  ]);
+  const confirmed = { id: "1", externalId: "p1", accountId: "cartao", date: "2026-12-10", value: 19.9, type: "expense", category: "Outros", description: "Compra" };
+  const typed = { ...confirmed, id: "2", externalId: null, value: 5 };
+  assert.deepEqual(getPendingTransactions(card, [confirmed, typed]), []);
+  assert.equal(load(undefined).pending, null);
+  assert.deepEqual(getPendingTransactions([{ id: "x", bankInfo: null }, { id: "y", bankInfo: load(undefined) }], []), []);
 });

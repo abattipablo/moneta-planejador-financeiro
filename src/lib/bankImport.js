@@ -20,11 +20,13 @@ export function readBankFeed(feed) {
       balance: Number.isSafeInteger(account.balance) ? account.balance / 100 : null,
       info: null, transactions: readTransactions(account.transactions),
     })),
-    ...(feed.cards ?? []).map(({ transactions, ...card }) => ({
+    ...(feed.cards ?? []).map(({ pending, transactions, ...card }) => ({
       id: card.id, name: card.name, kind: "card", balance: null,
       info: {
         bills: card.bills ?? [], due: card.due ?? null, estimatedOpen: card.estimatedOpen ?? null,
         last4: card.last4 ?? null, limit: card.limit ?? null, unavailable: Boolean(card.unavailable),
+        // API antiga não envia a lista: null separa "não sei" de "nenhuma pendente".
+        pending: Array.isArray(pending) ? readTransactions(pending) : null,
       },
       transactions: readTransactions(transactions),
     })),
@@ -84,6 +86,31 @@ export function planBankImport(sources, accounts, transactions) {
     }
   }
   return { inserts, matches };
+}
+
+/**
+ * Compras do cartão que o banco ainda não confirmou. Elas não são gravadas como lançamento:
+ * a lista é trocada inteira a cada atualização, então somem sozinhas quando a compra confirmada chega.
+ */
+export function getPendingTransactions(accounts, transactions) {
+  const known = new Set(transactions.map((item) => item.externalId).filter(Boolean));
+  const manual = transactions.filter((item) => !item.externalId);
+  const learned = learnCategories(transactions);
+  return accounts.flatMap((account) => (account.bankInfo?.pending ?? []).flatMap((row) => {
+    const value = row.amount / 100;
+    if (known.has(row.id)) return [];
+    const typed = manual.findIndex((item) => item.accountId === account.id && item.date === row.date && item.value === value && item.type === "expense");
+    if (typed >= 0) {
+      manual.splice(typed, 1);
+      return [];
+    }
+    const { category, type, classification } = getEntry(row, "card", learned);
+    return [{
+      id: `pending-${row.id}`, externalId: row.id, isPending: true, accountId: account.id, category, type, classification, value,
+      date: row.date, description: row.description?.trim() || row.counterpart || "Compra no cartão",
+      counterpart: row.counterpart ?? null, method: row.method ?? null, ignored: false, note: null,
+    }];
+  }));
 }
 
 /** Saldo inicial que faz o saldo do Moneta fechar com o saldo do banco hoje. */

@@ -10,6 +10,7 @@ function TransactionItem({ accountName, children, showDate = true, transaction }
     showDate && formatDate(transaction.date),
     accountName ?? "Sem conta",
     methods[transaction.method],
+    transaction.isPending && "Pendente no banco",
     transaction.ignored && "Fora do orçamento",
   ].filter(Boolean);
 

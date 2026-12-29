@@ -19,7 +19,7 @@ function CardBill({ account }) {
   const bill = getCardBill(account);
   if (!account.bankInfo) return <small>Use os lançamentos para acompanhar os gastos</small>;
   if (account.bankInfo.unavailable && !bill) return <small>O banco não informou a fatura</small>;
-  if (!bill) return <small>Sem fatura em aberto</small>;
+  if (!bill) return <small>Sem fatura em aberto{account.bankInfo.pending?.length === 0 && " · o banco não enviou compras pendentes"}</small>;
 
   return (
     <>

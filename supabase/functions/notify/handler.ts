@@ -1,5 +1,5 @@
 import { findAlerts, groupAlerts, readAlertSettings } from "../../../src/lib/alerts.js";
-import { getOpeningBalance, planBankImport, readBankFeed } from "../../../src/lib/bankImport.js";
+import { getOpeningBalance, getPendingTransactions, planBankImport, readBankFeed } from "../../../src/lib/bankImport.js";
 import { buildDividends } from "../../../src/lib/dividendForecast.js";
 import { readPriceTargets } from "../../../src/lib/priceTargets.js";
 import { adjustForSplits } from "../../../src/lib/valuation.js";
@@ -115,7 +115,7 @@ export function createNotifyHandler(env: Env, http: Http = fetch, runLater: (tas
       wantsDividends ? getMarket(investments.map(({ ticker, type }) => ({ ticker, type })),
         new Date(Date.parse(today) - 400 * 86400000).toISOString().slice(0, 10), true, today) : [],
       wantsDividends ? readAll("portfolio_income_payments", user.id, "id,asset_label,status,payment_date,amount") : [],
-      settings.bills ? readAccounts(user.id) : [],
+      settings.bills || settings.budgets ? readAccounts(user.id) : [],
       settings.budgets ? readAll("budgets", user.id, "id,category,month,limit_amount") : [],
       settings.budgets ? readTransactions(user.id) : [],
     ]);
@@ -130,7 +130,8 @@ export function createNotifyHandler(env: Env, http: Http = fetch, runLater: (tas
       })),
     });
     const { alerts, rearmed } = findAlerts({
-      today, targets, dividends, accounts, transactions,
+      today, targets, dividends, accounts: settings.bills ? accounts : [],
+      transactions: [...getPendingTransactions(accounts, transactions), ...transactions],
       prices: Object.fromEntries(priced.map((item) => [item.ticker, item.price])),
       budgets: budgets.map((row) => ({ category: row.category, month: row.month, limitAmount: Number(row.limit_amount) })),
     });

@@ -126,7 +126,7 @@ function Transactions({
 
   const similarCount = editing
     ? transactions.filter((item) => (
-      item.id !== editing.id && item.type === editing.type && item.classification === "ordinary" &&
+      !item.isPending && item.id !== editing.id && item.type === editing.type && item.classification === "ordinary" &&
       merchantKey(item) === merchantKey(editing)
     )).length
     : 0;
@@ -486,13 +486,13 @@ function Transactions({
                     showDate={false}
                     transaction={transaction}
                   >
-                    {transaction.classification === "ordinary" && (
+                    {!transaction.isPending && transaction.classification === "ordinary" && (
                       <button className="edit-button" onClick={() => handleEditClick(transaction)} type="button">Editar</button>
                     )}
                     {/* O que veio do banco voltaria na próxima importação, então sai só do orçamento. */}
                     {!transaction.externalId ? (
                       <button className="delete-button" onClick={() => handleDeleteClick(transaction)} type="button">Excluir</button>
-                    ) : transaction.classification === "ordinary" && (
+                    ) : !transaction.isPending && transaction.classification === "ordinary" && (
                       <button className="text-button" onClick={() => handleIgnore(transaction)} type="button">
                         {transaction.ignored ? "Voltar a contar" : "Desconsiderar"}
                       </button>
