@@ -1,5 +1,5 @@
 import {
-  addDays, CARD_TYPE, countsInBudget, findRecurring, getAccountBalance, getCardBill, merchantKey, roundMoney, shiftMonth, signedValue,
+  addDays, CARD_TYPE, countsInBudget, findRecurring, getOwnValue, getAccountBalance, getCardBill, merchantKey, roundMoney, shiftMonth, signedValue,
 } from "./finance.js";
 import { median } from "./budgets.js";
 
@@ -72,7 +72,7 @@ export function forecastMonth({ accounts, transactions, dividends, today }) {
   const recurringKeys = new Set(recurring.map((item) => item.key));
   const months = [1, 2, 3].map((amount) => shiftMonth(month, -amount)).filter((item) => own.some((row) => row.date?.startsWith(item)));
   const everydayTotals = months.map((item) => own.reduce((total, row) => (
-    row.date?.startsWith(item) && row.type === "expense" && countsInBudget(row) && !recurringKeys.has(merchantKey(row)) ? total + row.value : total
+    row.date?.startsWith(item) && row.type === "expense" && countsInBudget(row) && !recurringKeys.has(merchantKey(row)) ? total + getOwnValue(row) : total
   ), 0));
   const daysLeft = Number(end.slice(8)) - Number(today.slice(8));
   const everyday = roundMoney(median(everydayTotals) / 30 * daysLeft);

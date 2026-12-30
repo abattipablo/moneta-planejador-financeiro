@@ -1,4 +1,4 @@
-import { countsInBudget, expensesByCategory, roundMoney, shiftMonth } from "./finance.js";
+import { countsInBudget, expensesByCategory, getOwnValue, roundMoney, shiftMonth, sumType, sumUnmatched } from "./finance.js";
 
 export function median(values) {
   const sorted = [...values].sort((first, second) => first - second);
@@ -30,18 +30,44 @@ const roundLimit = (value) => {
   return Math.ceil(value / step - 1e-9) * step;
 };
 
-/** Limites pela mediana dos últimos meses, que não se deixa levar por um mês fora do comum. */
+/** Renda de um mês comum: o salário ou, sem ele, tudo o que entrou de receita. */
+export function getUsualIncome(transactions, currentMonth) {
+  const months = getHistoryMonths(transactions, currentMonth);
+  const sum = (rows) => median(months.map((month) => sumType(rows.filter((item) => item.date?.startsWith(month)), "income")));
+  return roundMoney(sum(transactions.filter((item) => item.category === "Salário")) || sum(transactions));
+}
+
+/**
+ * Limites pela mediana dos últimos meses, que não se deixa levar por um mês fora do comum.
+ * Se a soma passar da renda, todos diminuem na mesma proporção.
+ */
 export function suggestBudgets({ transactions, monthBudgets, currentMonth }) {
   const months = getHistoryMonths(transactions, currentMonth);
   const taken = new Set(["Outros", ...monthBudgets.map((item) => item.category)]);
-  const totals = months.map((month) => new Map(expensesByCategory(transactions.filter((item) => item.date?.startsWith(month)))
-    .map((item) => [item.category, item.total])));
+  const totals = months.map((month) => {
+    const rows = transactions.filter((item) => item.date?.startsWith(month));
+    // O que foi devolvido sem compra identificada sai das compras no cartão, em partes iguais. As contas fixas ficam como estão.
+    const credit = rows.filter((item) => item.method === "credit");
+    const spent = sumType(credit, "expense");
+    const paidBack = spent > 0 ? Math.min(sumUnmatched(rows) / spent, 1) : 0;
+    const onCard = new Map(expensesByCategory(credit).map((item) => [item.category, item.total]));
+    return new Map(expensesByCategory(rows).map((item) => [item.category, item.total - (onCard.get(item.category) ?? 0) * paidBack]));
+  });
   const suggestions = [...new Set(totals.flatMap((item) => [...item.keys()]))].filter((category) => !taken.has(category))
     .map((category) => ({ category, average: roundMoney(median(totals.map((item) => item.get(category) ?? 0))) }))
     .filter((item) => item.average >= 5)
     .map((item) => ({ ...item, limitAmount: roundLimit(item.average) }))
     .sort((first, second) => second.average - first.average);
-  return { months: months.length, suggestions };
+  const income = getUsualIncome(transactions, currentMonth);
+  const available = income - monthBudgets.reduce((total, item) => total + item.limitAmount, 0);
+  const total = suggestions.reduce((sum, item) => sum + item.limitAmount, 0);
+  const isReduced = income > 0 && available > 0 && total > available;
+  return {
+    months: months.length, income, isReduced,
+    suggestions: isReduced
+      ? suggestions.map((item) => ({ ...item, limitAmount: Math.max(Math.floor(item.limitAmount * available / total / 5) * 5, 5) }))
+      : suggestions,
+  };
 }
 
 /** Quanto a categoria deve fechar no mês: o gasto de hoje mais o que costuma ser gasto deste dia em diante. */
@@ -49,7 +75,7 @@ export function projectBudget({ category, transactions, today }) {
   const month = today.slice(0, 7);
   const day = today.slice(8);
   const rows = transactions.filter((item) => item.type === "expense" && item.category === category && item.date && countsInBudget(item));
-  const sum = (items) => items.reduce((total, item) => total + item.value, 0);
+  const sum = (items) => items.reduce((total, item) => total + getOwnValue(item), 0);
   const spent = sum(rows.filter((item) => item.date.startsWith(month)));
   const months = getHistoryMonths(transactions, month);
   if (months.length === 0) return null;

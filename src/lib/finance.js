@@ -57,9 +57,19 @@ export function countsInBudget(transaction) {
 export const signedValue = (transaction) =>
   transaction.type === "income" ? transaction.value : -transaction.value;
 
+/** A parte do gasto que é da pessoa. O resto foi comprado para alguém que paga de volta. */
+export const getOwnValue = (transaction) => transaction.ownValue ?? transaction.value;
+
+/** Dinheiro devolvido que não bateu com nenhuma compra. */
+export const sumUnmatched = (transactions) =>
+  roundMoney(transactions.reduce((total, item) => total + (item.classification === "payback" ? item.unmatched ?? 0 : 0), 0));
+
+/** Despesas menos tudo o que outras pessoas pagaram de volta. */
+export const sumOwnExpense = (transactions) => roundMoney(Math.max(sumType(transactions, "expense") - sumUnmatched(transactions), 0));
+
 export function sumType(transactions, type) {
   return roundMoney(transactions.reduce((total, transaction) => (
-    transaction.type === type && countsInBudget(transaction) ? total + transaction.value : total
+    transaction.type === type && countsInBudget(transaction) ? total + getOwnValue(transaction) : total
   ), 0));
 }
 
@@ -85,7 +95,7 @@ export function monthlySeries(transactions, lastMonth, count = 6) {
   return Array.from({ length: count }, (_, index) => {
     const month = shiftMonth(lastMonth, index - count + 1);
     const items = transactions.filter((item) => item.date?.startsWith(month));
-    return { month, income: sumType(items, "income"), expense: sumType(items, "expense") };
+    return { month, income: sumType(items, "income"), expense: sumOwnExpense(items) };
   });
 }
 
@@ -93,9 +103,9 @@ export function expensesByCategory(transactions) {
   const totals = new Map();
   for (const item of transactions) {
     if (item.type !== "expense" || !countsInBudget(item)) continue;
-    totals.set(item.category, (totals.get(item.category) ?? 0) + item.value);
+    totals.set(item.category, (totals.get(item.category) ?? 0) + getOwnValue(item));
   }
-  return [...totals].map(([category, total]) => ({ category, total: roundMoney(total) }))
+  return [...totals].map(([category, total]) => ({ category, total: roundMoney(total) })).filter((item) => item.total > 0)
     .sort((first, second) => second.total - first.total);
 }
 

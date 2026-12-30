@@ -29,7 +29,7 @@ test("sugere limites pela mediana e ignora mês incompleto e o que já tem limit
   const result = suggestBudgets({ transactions: rows, monthBudgets: [{ category: "Saúde" }], currentMonth: "2027-01" });
   assert.equal(result.months, 3);
   assert.deepEqual(result.suggestions.map((item) => [item.category, item.average, item.limitAmount]), [["Supermercado", 431, 440], ["Lazer", 50, 50]]);
-  assert.deepEqual(suggestBudgets({ transactions: [], monthBudgets: [], currentMonth: "2027-01" }), { months: 0, suggestions: [] });
+  assert.deepEqual(suggestBudgets({ transactions: [], monthBudgets: [], currentMonth: "2027-01" }), { months: 0, income: 0, isReduced: false, suggestions: [] });
 });
 
 test("prevê o fechamento com o que costuma ser gasto no resto do mês", () => {

@@ -570,3 +570,15 @@ p { text-wrap: pretty; }
 .retirement-result .goal-plan { margin-top: 18px; }
 .retirement-result > .income-text { color: var(--positive); }
 .retirement-result > .expense-text { color: var(--negative); }
+
+/* Gastos de outras pessoas. */
+.payback-people { margin-block: 14px 0; }
+.payback-people .form-actions { margin-top: 16px; }
+.paid-back-note { margin: 14px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.installment-owner { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 16px; grid-column: 1 / -1; }
+.installment-row > .installment-owner { text-align: left; }
+.installment-owner label { display: grid; gap: 5px; color: var(--muted); font-size: 13px; }
+.installment-owner label { width: 200px; }
+.installment-owner select { min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--sand); color: var(--ink); }
+.installment-owner .form-field { width: 160px; }
+@media (max-width: 480px) { .installment-owner label, .installment-owner .form-field { width: 100%; } }

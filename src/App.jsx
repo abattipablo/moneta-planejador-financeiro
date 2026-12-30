@@ -17,6 +17,7 @@ import Retirement from "./pages/Retirement";
 import Tools from "./pages/Tools";
 import Transactions from "./pages/Transactions";
 import { getMonthBudgets } from "./lib/budgets";
+import { applySharing, correctBankRows, readSharing } from "./lib/ownership";
 import { findMenuItem } from "./lib/menuItems";
 import { buildPortfolio } from "./lib/investmentPortfolio";
 import { planB3Import } from "./lib/b3Import";
@@ -193,9 +194,6 @@ function App() {
   const [investmentQuotes, setInvestmentQuotes] = useState({});
   const [fixedIncomeInvestments, setFixedIncomeInvestments] = useState([]);
   const [transactions, setTransactions] = useState([]);
-  // As pendentes entram nas telas e nas somas, mas não podem ser editadas nem gravadas.
-  const allTransactions = useMemo(() => [...getPendingTransactions(accounts, transactions), ...transactions]
-    .sort((first, second) => (second.date ?? "").localeCompare(first.date ?? "")), [accounts, transactions]);
   const [session, setSession] = useState(null);
   const [isLoadingSession, setIsLoadingSession] = useState(true);
   const [isLoadingData, setIsLoadingData] = useState(false);
@@ -211,6 +209,14 @@ function App() {
   const budgetMonth = useProfileItem(session?.user, "budget_month");
   const goalPlans = useProfileItem(session?.user, "goal_plans");
   const retirementPlan = useProfileItem(session?.user, "retirement_plan");
+  const sharing = useProfileItem(session?.user, "sharing");
+  // As pendentes entram nas telas e nas somas, mas não podem ser editadas nem gravadas.
+  const allTransactions = useMemo(() => {
+    const rows = [...getPendingTransactions(accounts, transactions), ...transactions]
+      .sort((first, second) => (second.date ?? "").localeCompare(first.date ?? ""));
+    return applySharing(correctBankRows(rows), sharing.value);
+  }, [accounts, sharing.value, transactions]);
+  const saveSharing = (changes) => sharing.save({ ...readSharing(sharing.value), ...changes });
   const copiedBudgetsRef = useRef(null);
   const [dataError, setDataError] = useState("");
   const [theme, setTheme] = useState(() => {
@@ -1370,6 +1376,7 @@ function App() {
             onCategorize={handleCategorize}
             onAddTransaction={handleAddTransaction}
             onDeleteTransaction={handleDeleteTransaction}
+            onKeepMine={(id) => saveSharing({ mine: [...readSharing(sharing.value).mine, id].slice(-200) })}
             onToggleIgnored={handleToggleIgnored}
             onUpdateTransaction={handleUpdateTransaction}
             onViewAccounts={() => setActivePage("Contas")}
@@ -1396,7 +1403,9 @@ function App() {
             onAddBudget={handleAddBudget}
             onCopyBudgets={handleCopyBudgets}
             onDeleteBudget={handleDeleteBudget}
+            onSaveSharing={saveSharing}
             onUpdateBudget={handleUpdateBudget}
+            sharing={sharing.value}
             transactions={allTransactions}
           />
         )}
@@ -1404,7 +1413,9 @@ function App() {
         {activePage === "Recorrências" && (
           <Recurring
             accounts={accounts}
+            onSaveSharing={saveSharing}
             onViewTransactions={openTransactions}
+            sharing={sharing.value}
             transactions={allTransactions}
           />
         )}
@@ -1430,7 +1441,7 @@ function App() {
             onUpdateGoal={handleUpdateGoal}
             plans={goalPlans.value ?? {}}
             portfolio={portfolio}
-            transactions={transactions}
+            transactions={allTransactions}
           />
         )}
 

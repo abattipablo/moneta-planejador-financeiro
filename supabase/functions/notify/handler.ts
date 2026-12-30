@@ -1,4 +1,5 @@
 import { findAlerts, groupAlerts, readAlertSettings } from "../../../src/lib/alerts.js";
+import { applySharing, correctBankRows } from "../../../src/lib/ownership.js";
 import { getOpeningBalance, getPendingTransactions, planBankImport, readBankFeed } from "../../../src/lib/bankImport.js";
 import { buildDividends } from "../../../src/lib/dividendForecast.js";
 import { readPriceTargets } from "../../../src/lib/priceTargets.js";
@@ -131,7 +132,7 @@ export function createNotifyHandler(env: Env, http: Http = fetch, runLater: (tas
     });
     const { alerts, rearmed } = findAlerts({
       today, targets, dividends, accounts: settings.bills ? accounts : [],
-      transactions: [...getPendingTransactions(accounts, transactions), ...transactions],
+      transactions: applySharing(correctBankRows([...getPendingTransactions(accounts, transactions), ...transactions]), user.user_metadata?.sharing),
       prices: Object.fromEntries(priced.map((item) => [item.ticker, item.price])),
       budgets: budgets.map((row) => ({ category: row.category, month: row.month, limitAmount: Number(row.limit_amount) })),
       budgetMonth: user.user_metadata?.budget_month ?? null,

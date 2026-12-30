@@ -5,7 +5,7 @@ import NumberInput from "./NumberInput";
 
 /** Limites prontos pela média de gastos. A pessoa só confere, ajusta e salva. */
 function BudgetSuggestions({ currentMonth, monthBudgets, onSave, transactions }) {
-  const { months, suggestions } = useMemo(
+  const { income, isReduced, months, suggestions } = useMemo(
     () => suggestBudgets({ transactions, monthBudgets, currentMonth }), [currentMonth, monthBudgets, transactions],
   );
   const [isOpen, setIsOpen] = useState(false);
@@ -43,7 +43,7 @@ function BudgetSuggestions({ currentMonth, monthBudgets, onSave, transactions })
       <div className="panel-title-row">
         <div>
           <h2>Limites sugeridos</h2>
-          <p>Com base {source}. Desmarque o que não quiser e ajuste os valores.</p>
+          <p>Com base {source}. {isReduced ? `Seus gastos passam da sua renda de ${formatMoney(income)}, então diminuí os limites para caber.` : income > 0 && `Sua renda costuma ser de ${formatMoney(income)}.`} Desmarque o que não quiser e ajuste os valores.</p>
         </div>
         <button className="text-button" onClick={() => setIsOpen(false)} type="button">Fechar</button>
       </div>
@@ -56,7 +56,7 @@ function BudgetSuggestions({ currentMonth, monthBudgets, onSave, transactions })
                 checked={isOn} type="checkbox"
                 onChange={() => setSkipped(isOn ? [...skipped, item.category] : skipped.filter((name) => name !== item.category))}
               />
-              <span><strong>{item.category}</strong><small>Costuma gastar {formatMoney(item.average)}</small></span>
+              <span><strong>{item.category}</strong><small>Seu gasto normal: {formatMoney(item.average)}</small></span>
             </label>
             <div className="form-field">
               <NumberInput

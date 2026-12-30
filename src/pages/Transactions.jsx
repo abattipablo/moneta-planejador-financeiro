@@ -4,7 +4,7 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import NumberInput from "../components/NumberInput";
 import TransactionItem from "../components/TransactionItem";
 import { downloadCsv } from "../lib/downloadCsv";
-import { filterByPeriod, buildCsv, formatDate, formatMoney, formatMonth, getToday, merchantKey, normalizeText, sumType } from "../lib/finance";
+import { filterByPeriod, sumOwnExpense, buildCsv, formatDate, formatMoney, formatMonth, getToday, merchantKey, normalizeText, sumType } from "../lib/finance";
 
 const pageSize = 100;
 
@@ -56,6 +56,7 @@ function Transactions({
   onAddTransaction,
   onCategorize,
   onDeleteTransaction,
+  onKeepMine,
   onToggleIgnored,
   onUpdateTransaction,
   onViewAccounts,
@@ -119,12 +120,17 @@ function Transactions({
     downloadCsv(buildCsv(filtered, accounts), `moneta-${filters.month.replace(":", "-").replace("days", "dias") || getToday()}.csv`);
   }
 
+  async function handleKeepMine(transaction) {
+    setListError(await onKeepMine(transaction.id) ?? "");
+  }
+
   async function handleIgnore(transaction) {
     setListError(await onToggleIgnored(transaction) ?? "");
   }
 
   const incomeTotal = sumType(filtered, "income");
-  const expenseTotal = sumType(filtered, "expense");
+  // Com filtro de tipo ou categoria, o que foi devolvido sem compra identificada não tem de onde sair.
+  const expenseTotal = filters.type || filters.category ? sumType(filtered, "expense") : sumOwnExpense(filtered);
 
   const similarCount = editing
     ? transactions.filter((item) => (
@@ -489,6 +495,9 @@ function Transactions({
                     showDate={false}
                     transaction={transaction}
                   >
+                    {transaction.paidBackBy && transaction.paidBackBy !== "devolução" && (
+                      <button className="text-button" onClick={() => handleKeepMine(transaction)} type="button">Era minha</button>
+                    )}
                     {!transaction.isPending && transaction.classification === "ordinary" && (
                       <button className="edit-button" onClick={() => handleEditClick(transaction)} type="button">Editar</button>
                     )}

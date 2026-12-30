@@ -1,9 +1,10 @@
 import { useState } from "react";
 import ConfirmDialog from "../components/ConfirmDialog";
 import BudgetSuggestions from "../components/BudgetSuggestions";
+import PaybackPeople from "../components/PaybackPeople";
 import NumberInput from "../components/NumberInput";
 import { projectBudget } from "../lib/budgets";
-import { countsInBudget, expenseCategories, getToday, shiftMonth } from "../lib/finance";
+import { countsInBudget, expenseCategories, getOwnValue, getToday, shiftMonth } from "../lib/finance";
 
 
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
@@ -31,7 +32,9 @@ function Budgets({
   onAddBudget,
   onCopyBudgets,
   onDeleteBudget,
+  onSaveSharing,
   onUpdateBudget,
+  sharing,
   transactions,
 }) {
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonth());
@@ -58,7 +61,7 @@ function Budgets({
       (totals, transaction) => ({
         ...totals,
         [transaction.category]:
-          (totals[transaction.category] ?? 0) + transaction.value,
+          (totals[transaction.category] ?? 0) + getOwnValue(transaction),
       }),
       {},
     );
@@ -239,6 +242,8 @@ function Budgets({
               </strong>
             </article>
           </section>
+
+          <PaybackPeople onSave={onSaveSharing} sharing={sharing} today={today} transactions={transactions} />
 
           {selectedMonth >= today.slice(0, 7) && (
             <BudgetSuggestions

@@ -4,7 +4,7 @@ import MonthlyChart from "../components/MonthlyChart";
 import TransactionItem from "../components/TransactionItem";
 import {
   addDays, CARD_TYPE, expensesByCategory, filterByPeriod, formatDate, formatMoney, formatMonth, getAccountBalance,
-  getCardBill, getToday, getUpcoming, monthlySeries, shiftMonth, sumType,
+  getCardBill, getToday, getUpcoming, monthlySeries, shiftMonth, sumOwnExpense, sumType, sumUnmatched,
 } from "../lib/finance";
 import { buildPortfolio } from "../lib/investmentPortfolio";
 
@@ -52,7 +52,8 @@ function Overview({
   );
   const items = filterByPeriod(transactions, period, today);
   const income = sumType(items, "income");
-  const expense = sumType(items, "expense");
+  const expense = sumOwnExpense(items);
+  const paidBack = sumUnmatched(items);
   const invested = sumType(items, "investment");
   // No mês atual, compara com os mesmos dias do mês anterior para não parecer que gastou menos.
   const previousItems = isMonth
@@ -151,7 +152,7 @@ function Overview({
         <article className="summary-card">
           <span>Despesas</span>
           <strong className="expense-text">{formatMoney(expense)}</strong>
-          <Comparison current={expense} label={previousLabel} previous={sumType(previousItems, "expense")} />
+          <Comparison current={expense} label={previousLabel} previous={sumOwnExpense(previousItems)} />
         </article>
         <article className="summary-card">
           <span>Saldo do período</span>
@@ -209,6 +210,7 @@ function Overview({
               ))}
             </div>
           ) : <p className="empty-message">Não há despesas neste período.</p>}
+          {paidBack > 0 && <p className="paid-back-note">Outras pessoas também devolveram {formatMoney(paidBack)} sem compra identificada. Esse valor já saiu do total de despesas.</p>}
         </article>
 
         <article className="panel">
