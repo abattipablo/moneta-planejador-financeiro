@@ -32,12 +32,13 @@ export function formatSyncTime(syncedAt) {
 const isExpense = (item) => item.type === "expense" && countsInBudget(item);
 
 /**
- * Gastos do dia, do maior para o menor, e o que resta dos orçamentos do mês, com as mesmas contas da Visão Geral.
+ * Gastos do dia (ou dos últimos `days` dias, com hoje), do maior para o menor, e o que resta dos orçamentos do mês, com as mesmas contas da Visão Geral.
  * Compras de outras pessoas ficam em `items` com `ownValue` zero e fora do total. `paidBack` já saiu do total.
  */
-export function summarizeSpending({ transactions, budgets, budgetMonth = null, today }) {
+export function summarizeSpending({ transactions, budgets, budgetMonth = null, days = 1, today }) {
   const month = today.slice(0, 7);
-  const rows = transactions.filter((item) => item.date === today);
+  const start = addDays(today, 1 - days);
+  const rows = transactions.filter((item) => item.date >= start && item.date <= today);
   const items = rows.filter(isExpense).sort((first, second) => getOwnValue(second) - getOwnValue(first));
   const spent = new Map(expensesByCategory(transactions.filter((item) => item.date?.startsWith(month)))
     .map((item) => [item.category, item.total]));

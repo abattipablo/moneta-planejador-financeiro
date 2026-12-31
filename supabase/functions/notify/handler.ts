@@ -336,9 +336,10 @@ export function createNotifyHandler(
     ]);
     // O banco pode levar mais de um minuto: o widget mostra o que há, e o gasto novo entra na próxima atualização.
     runLater(syncBank(user, today, widgetSyncAge).catch((error) => console.error("notify:", error.message)));
+    const spendingData = { transactions, budgets, budgetMonth: user.user_metadata?.budget_month ?? null, today };
     return buildWidget({
       today, news, bank: getBankSync(accounts), portfolio: summarizePortfolio(held, quotes), dividends: summarizeDividends(dividends, today),
-      spending: summarizeSpending({ transactions, budgets, budgetMonth: user.user_metadata?.budget_month ?? null, today }),
+      spending: summarizeSpending(spendingData), week: summarizeSpending({ ...spendingData, days: 7 }),
     });
   }
 

@@ -92,7 +92,7 @@ class WidgetTest {
     store.saveSummary(json)
     for (page in 0..2) for (h in listOf(110, 180, 280)) draw("p$page-$h$suffix", h, page, store)
     store.saveSummary(json.put("date", "2020-01-01")); store.failed = true
-    assertTrue(draw("velho$suffix", 180, 0, store).findViewById<TextView>(R.id.widget_title).text.startsWith("Gastos de "))
+    assertTrue(draw("velho$suffix", 180, 0, store).findViewById<TextView>(R.id.widget_title).text.startsWith("7 dias até "))
     store.connection = null
     assertNull(store.summary)
     for (bad in listOf("http://x.supabase.co/functions/v1/notify", "https://x.supabase.co.mal.com/functions/v1/notify"))

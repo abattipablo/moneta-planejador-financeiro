@@ -243,7 +243,7 @@ test("widget: o código vale uma vez e a chave só abre o resumo", async () => {
   assert.equal((await world.post({ action: "widgetConnect", code })).status, 400);
   const { status, body } = await world.post({}, { "x-widget-token": token });
   assert.equal(status, 200);
-  assert.deepEqual(body.pages.map((page) => page.title), ["Gastos de hoje", "Carteira", "Notícias"]);
+  assert.deepEqual(body.pages.map((page) => page.title), ["Gastos em 7 dias", "Carteira", "Notícias"]);
   assert.equal(body.pages[1].value, "+10,0%");
   assert.equal((await world.post({ action: "today" }, { Authorization: `Bearer ${token}` })).status, 401);
   assert.equal((await world.post({ action: "widgetStatus" }, owner)).body.devices, 1);
@@ -277,8 +277,21 @@ test("widget: mostra o que há e busca o banco em seguida, sem esperar por ele",
   assert.equal(plain((await ask()).value), "R$ 0,00");
   const page = await ask();
   assert.equal(plain(page.value), "R$ 42,50");
-  assert.deepEqual(page.lines.map((line) => line.text), ["Almoço"]);
+  assert.deepEqual(page.lines.map((line) => line.text), ["30/12 · Almoço"]);
   assert.equal(askedBank(world), 1);
+});
+
+test("widget: soma hoje e os seis dias anteriores, do mais novo ao mais antigo", async () => {
+  const expense = (id, date, value) => ({ id, account_id: "a1", description: id, category: "Outros", value, type: "expense", date });
+  const world = createWorld({ time: night, saved: [
+    expense("Fora", "2026-12-23", 100), expense("Antigo", "2026-12-24", 30), expense("Ontem", "2026-12-29", 20),
+    expense("Hoje", "2026-12-30", 5), expense("Futuro", "2026-12-31", 90),
+  ] });
+  const { token } = await connectWidget(world);
+  const page = (await world.post({}, { "x-widget-token": token })).body.pages[0];
+  assert.equal(plain(page.value), "R$ 55,00");
+  assert.match(plain(page.detail), /^Hoje, 30\/12: R\$ 5,00\nRestam R\$ .+ no mês$/);
+  assert.deepEqual(page.lines.map((line) => line.text), ["30/12 · Hoje", "29/12 · Ontem", "24/12 · Antigo"]);
 });
 
 test("widget: com tudo fora do ar ainda responde", async () => {

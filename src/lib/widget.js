@@ -8,18 +8,21 @@ const shortDate = (date) => formatDate(date, { day: "2-digit", month: "2-digit" 
 const toneOf = (value) => (value > 0 ? "good" : value < 0 ? "bad" : "");
 const formatChange = (value) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatMoney(Math.abs(value))}`;
 
-function buildSpendingPage({ bank, spending, today }) {
-  const { budget, paidBack, total } = spending;
-  const items = spending.items.filter((item) => getOwnValue(item) > 0);
+// O banco pode levar um ou dois dias para mostrar uma compra: só com o dia de hoje, a página viveria zerada.
+function buildSpendingPage({ bank, spending, today, week }) {
+  const { budget } = spending;
+  const { paidBack } = week;
+  const items = week.items.filter((item) => getOwnValue(item) > 0).sort((first, second) => second.date.localeCompare(first.date));
+  const budgetText = budget && (budget.left < 0 ? `Passou ${formatMoney(-budget.left)} no mês` : `Restam ${formatMoney(budget.left)} no mês`);
   return {
     // De madrugada o celular ainda pode ter os dados de ontem: aí ele troca o título por este.
-    title: "Gastos de hoje", pastTitle: `Gastos de ${shortDate(today)}`, value: formatMoney(total), tone: "",
-    detail: budget ? (budget.left < 0 ? `Passou ${formatMoney(-budget.left)} dos orçamentos do mês` : `Restam ${formatMoney(budget.left)} nos orçamentos do mês`) : "",
+    title: "Gastos em 7 dias", pastTitle: `7 dias até ${shortDate(today)}`, value: formatMoney(week.total), tone: "",
+    detail: [`Hoje, ${shortDate(today)}: ${formatMoney(spending.total)}`, budgetText].filter(Boolean).join("\n"),
     lines: [
-      ...items.slice(0, paidBack > 0 ? maxLines - 1 : maxLines).map((item) => ({ text: item.counterpart || item.description, value: formatMoney(getOwnValue(item)), tone: "" })),
+      ...items.slice(0, paidBack > 0 ? maxLines - 1 : maxLines).map((item) => ({ text: `${shortDate(item.date)} · ${item.counterpart || item.description}`, value: formatMoney(getOwnValue(item)), tone: "" })),
       ...(paidBack > 0 ? [{ text: "Devolvido por outras pessoas", value: `−${formatMoney(paidBack)}`, tone: "good" }] : []),
     ],
-    empty: "Nenhum gasto registrado hoje.",
+    empty: "Nenhum gasto registrado nos últimos 7 dias.",
     note: bank.isLinked ? (bank.syncedAt ? `Banco: ${formatSyncTime(bank.syncedAt)}` : "Banco ainda não atualizado") : "Lançamentos digitados",
   };
 }
@@ -49,6 +52,6 @@ function buildNewsPage(news) {
 }
 
 /** As três páginas do widget, na ordem em que aparecem. */
-export function buildWidget({ bank, dividends, news, portfolio, spending, today }) {
-  return { version: 1, date: today, pages: [buildSpendingPage({ bank, spending, today }), buildPortfolioPage({ dividends, portfolio, today }), buildNewsPage(news)] };
+export function buildWidget({ bank, dividends, news, portfolio, spending, today, week }) {
+  return { version: 1, date: today, pages: [buildSpendingPage({ bank, spending, today, week }), buildPortfolioPage({ dividends, portfolio, today }), buildNewsPage(news)] };
 }
