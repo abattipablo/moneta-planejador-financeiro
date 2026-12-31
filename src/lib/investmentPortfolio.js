@@ -63,7 +63,7 @@ export function getAvailableQuantity(position, date) {
     ), 0));
 }
 
-function getVariableClass(type) {
+export function getVariableClass(type) {
   switch (type) {
     case "Ações": return "stocks";
     case "Fundos imobiliários":

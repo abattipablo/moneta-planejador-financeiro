@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
+import { classNames } from "../lib/portfolioColors";
 import { buildConcentration, simulateContribution } from "../lib/portfolioPlanning";
+import { PortfolioIcon } from "./PortfolioParts";
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const percentage = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 });
@@ -10,26 +12,23 @@ function formatShare(value) {
   return value === null ? "—" : percentage.format(value);
 }
 
-function ConcentrationTable({ title, rows }) {
-  return (
-    <div className="portfolio-table-scroll">
-      <table className="portfolio-return-table" aria-label={title}>
-        <thead><tr><th scope="col">{title}</th><th scope="col">Valor da posição</th><th scope="col">Participação</th></tr></thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.key}>
-              <th scope="row">
-                {row.label}{row.detail && row.detail !== row.label && <><br /><small>{row.detail}</small></>}
-                {row.estimated && <><br /><small>Valor estimado pelo custo</small></>}
-              </th>
-              <td>{currency.format(row.value)}</td>
-              <td>{formatShare(row.share)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
+/** Fatos sobre a divisão da carteira, sem dizer o que comprar ou vender. */
+function getFacts({ assets, classes }, summary, targets) {
+  const [biggestClass] = classes;
+  const top = assets.slice(0, 3);
+  const facts = [
+    [`${formatShare(biggestClass.share)} da carteira está em ${biggestClass.label}`, classes.length === 1 ? "É o único tipo de ativo da carteira." : `O restante está dividido em ${classes.length - 1} ${classes.length === 2 ? "outro tipo" : "outros tipos"} de ativo.`],
+    [`${assets[0].label} é o maior ativo, com ${formatShare(assets[0].share)}`, `Vale ${currency.format(assets[0].value)}${assets[0].estimated ? ", calculado pelo custo" : ""}.`],
+  ];
+  if (top.length === 3 && assets.length > 3) facts.push([`Os 3 maiores ativos somam ${formatShare(top.reduce((total, item) => total + item.share, 0))}`, `${top.map((item) => item.label).join(", ")}. A carteira tem ${assets.length} ativos.`]);
+  const distances = Object.entries(targets).map(([key, target]) => ({ label: classNames[key], difference: (classes.find((item) => item.key === key)?.share ?? 0) * 100 - target }))
+    .sort((first, second) => Math.abs(second.difference) - Math.abs(first.difference));
+  if (distances.length > 0 && Math.abs(distances[0].difference) >= 0.01) {
+    const [{ label, difference }] = distances;
+    facts.push([`Tipo mais distante da sua meta: ${label}`, `Está ${points.format(Math.abs(difference)).replace("+", "")} p.p. ${difference > 0 ? "acima" : "abaixo"} do ideal que você definiu em Metas.`]);
+  }
+  if (summary.hasMissingValues) facts.push(["Alguns valores são estimados", "Ativos sem preço atual ou saldo informado entram pelo custo."]);
+  return facts;
 }
 
 function SimulationResults({ result, position }) {
@@ -37,7 +36,7 @@ function SimulationResults({ result, position }) {
 
   return (
     <section aria-label="Resultado da simulação" aria-live="polite">
-      <div className="investment-totals">
+      <div className="portfolio-tiles">
         <article><span>Valor da compra com taxas</span><strong>{currency.format(result.amount)}</strong>{result.remaining !== null && <small>Sobra: {currency.format(result.remaining)}</small>}</article>
         <article><span>Novo preço médio</span><strong>{currency.format(result.averagePrice)}</strong><small>Antes: {currency.format(position.averagePrice)} · {quantityFormatter.format(result.quantity)} unidades após a compra</small></article>
         <article><span>Participação do ativo simulada</span><strong>{formatShare(result.nextShare)}</strong><small>Antes: {formatShare(result.currentShare)}</small></article>
@@ -65,9 +64,7 @@ function SimulationResults({ result, position }) {
 
 export default function PortfolioPlanning({ positions, groups, summary, targets = {} }) {
   const openPositions = useMemo(() => positions.filter((position) => position.totalQuantity > 0), [positions]);
-  const { assets, classes } = useMemo(() => buildConcentration(groups, summary), [groups, summary]);
-  const topAssets = assets.slice(0, 3);
-  const topShare = summary.currentValue > 0 ? topAssets.reduce((total, item) => total + item.share, 0) : null;
+  const concentration = useMemo(() => buildConcentration(groups, summary), [groups, summary]);
   const [assetId, setAssetId] = useState("");
   const [quantity, setQuantity] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
@@ -90,20 +87,14 @@ export default function PortfolioPlanning({ positions, groups, summary, targets 
 
   return (
     <>
-      <section className="panel portfolio-history-panel" aria-labelledby="portfolio-concentration-title">
-        <h2 id="portfolio-concentration-title">Concentração da carteira</h2>
-        {assets.length ? (
-          <>
-            {topShare !== null && <p>{topAssets.length === 1 ? "O maior ativo representa" : `Os ${topAssets.length} maiores ativos somam`} <strong>{formatShare(topShare)}</strong> da carteira.</p>}
-            {summary.hasMissingValues && <p>As posições sem cotação ou saldo informado usam o custo como estimativa.</p>}
-            <ConcentrationTable title="Classe" rows={classes} />
-            <ConcentrationTable title="Ativo" rows={assets} />
-          </>
-        ) : <p className="empty-message">Nenhuma posição aberta para analisar.</p>}
-        <p>Concentração por setor indisponível: os ativos cadastrados ainda não têm essa classificação.</p>
+      <section className="panel" aria-labelledby="portfolio-concentration-title">
+        <div className="portfolio-panel-head"><h2 id="portfolio-concentration-title">Diversificação do patrimônio</h2></div>
+        {concentration.assets.length > 0 && summary.currentValue > 0 ? <ul className="portfolio-facts">{getFacts(concentration, summary, targets).map(([title, text]) => (
+          <li key={title}><PortfolioIcon name="analysis" /><div><strong>{title}</strong><span>{text}</span></div></li>
+        ))}</ul> : <p className="empty-message">Nenhuma posição aberta para analisar.</p>}
       </section>
 
-      <section className="panel portfolio-history-panel" aria-labelledby="portfolio-simulation-title">
+      <section className="panel" aria-labelledby="portfolio-simulation-title">
         <h2 id="portfolio-simulation-title">Simulador de aportes</h2>
         <p>Simule uma compra em um ativo da carteira sem registrar a operação. A distribuição simulada usa a última cotação disponível.</p>
         {openPositions.length ? (

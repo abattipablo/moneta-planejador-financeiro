@@ -1,16 +1,13 @@
 import { useEffect, useId, useState } from "react";
 import { getBondName } from "../lib/bondName";
 import { callMarketData } from "../lib/useMarketData";
+import { formatMoney, formatPercent, getTone } from "../lib/portfolioFormat";
 import ConfirmDialog from "./ConfirmDialog";
 import NumberInput from "./NumberInput";
+import { Change } from "./PortfolioParts";
 
 const categories = ["Tesouro Direto", "CDB", "LCI/LCA", "Debênture", "Outro"];
 const indexers = ["Selic", "CDI", "IPCA", "Prefixado", "Outro"];
-const currencyFormatter = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
-const returnFormatter = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 });
 
 function getToday() {
   const now = new Date();
@@ -64,7 +61,7 @@ function TreasuryPicker({ id, onPick }) {
   );
 }
 
-function FixedIncomeSection({ investments = [], onDelete, onSave, embedded = false, isTreasury = false, onCancelEntry, headingId, title = "Renda fixa" }) {
+function FixedIncomeSection({ investments = [], onDelete, onSave, embedded = false, isTreasury = false, onCancelEntry, headingId, title = "Renda fixa", totalValue = 0 }) {
   const formId = useId();
   const [showForm, setShowForm] = useState(embedded);
   const [form, setForm] = useState(() => ({ ...(embedded && !isTreasury ? fixedForm : emptyForm), purchaseDate: getToday() }));
@@ -189,30 +186,38 @@ function FixedIncomeSection({ investments = [], onDelete, onSave, embedded = fal
   return (
     <div className="portfolio-fixed-income" aria-label={title} id={headingId}>
       {showForm ? formContent : investments.length > 0 ? (
-        <div className="fixed-income-cards">
+        <>
+          <div aria-hidden="true" className="asset-line asset-columns is-fixed"><span>Título</span><span>Condição</span><span>Vencimento</span><span>Aplicado</span><span>Variação</span><span>Saldo</span><span>% na carteira</span></div>
           {investments.map((investment) => {
             const currentValue = investment.currentAmount;
             const result = currentValue == null ? null : currentValue - investment.amountInvested;
-            const simpleReturn = result !== null && investment.amountInvested > 0 ? result / investment.amountInvested : null;
+            const value = currentValue ?? investment.amountInvested;
+            const name = getBondName(investment);
             return (
-              <article className="fixed-income-card" key={investment.id}>
-                <div className="fixed-income-card-heading">
-                  <div><span>{investment.category}</span><h3>{getBondName(investment)}</h3><small>{investment.issuer}</small></div>
-                  <div className="fixed-income-balance"><span>{investment.isEstimated ? "Valor estimado, já sem IR" : "Valor atual informado"}</span><strong>{currentValue == null ? "—" : currencyFormatter.format(currentValue)}</strong></div>
+              <details className="asset-row" key={investment.id}>
+                <summary className="asset-line is-fixed">
+                  <span className="asset-name"><i aria-hidden="true">{investment.category === "Tesouro Direto" ? "TD" : "RF"}</i><span><strong>{name}</strong><small>{investment.issuer}</small></span></span>
+                  <span><small>Condição</small>{investment.indexPercent > 0 && investment.indexPercent !== 100 ? `${investment.indexPercent.toLocaleString("pt-BR")}% do ` : ""}{investment.indexer}{investment.annualRate > 0 ? ` · ${formatPercent(investment.annualRate / 100)} a.a.` : ""}</span>
+                  <span><small>Vencimento</small>{formatDate(investment.maturityDate)}</span>
+                  <span><small>Aplicado</small>{formatMoney(investment.amountInvested)}</span>
+                  <span><small>Variação</small><Change value={result !== null && investment.amountInvested > 0 ? result / investment.amountInvested : null} /></span>
+                  <span className="asset-balance"><small>{currentValue == null ? "Saldo pelo custo" : "Saldo"}</small><strong>{formatMoney(value)}</strong></span>
+                  <span><small>% na carteira</small>{totalValue > 0 ? formatPercent(value / totalValue) : "—"}</span>
+                </summary>
+                <div className="asset-body">
+                  <dl className="asset-facts">
+                    <div><dt>Tipo</dt><dd>{investment.category}</dd></div>
+                    <div><dt>Resultado</dt><dd className={getTone(result)}>{result === null ? "Valor atual ainda não informado" : formatMoney(result)}</dd></div>
+                    <div><dt>Data da aplicação</dt><dd>{formatDate(investment.purchaseDate)}</dd></div>
+                    {investment.liquidity && <div><dt>Liquidez</dt><dd>{investment.liquidity}</dd></div>}
+                    <div><dt>Origem do saldo</dt><dd>{currentValue == null ? "Valor aplicado" : investment.isEstimated ? "Estimado, já sem IR" : "Valor atual informado"}</dd></div>
+                  </dl>
+                  <div className="asset-actions"><button className="portfolio-action asset-history" onClick={() => startEditing(investment)} type="button">Editar</button><button className="portfolio-action portfolio-delete" onClick={() => { setItemToDelete(investment); setDeleteError(""); }} type="button">Excluir</button></div>
                 </div>
-                <div className="fixed-income-details">
-                  <span>Aplicado<strong>{currencyFormatter.format(investment.amountInvested)}</strong></span>
-                  <span>Condição cadastrada<strong>{investment.indexPercent > 0 && investment.indexPercent !== 100 ? `${investment.indexPercent.toLocaleString("pt-BR")}% do ` : ""}{investment.indexer}{investment.annualRate > 0 ? ` · ${returnFormatter.format(investment.annualRate / 100)} a.a.` : ""}</strong></span>
-                  <span>Vencimento<strong>{formatDate(investment.maturityDate)}</strong></span>
-                </div>
-                <div className="investment-card-footer">
-                  <span className={result === null ? "fixed-income-unpriced" : result < 0 ? "expense-text" : "income-text"}>{result === null ? "Valor atual ainda não informado" : `${currencyFormatter.format(result)} de resultado${simpleReturn === null ? "" : ` (${returnFormatter.format(simpleReturn)})`}`}</span>
-                  <div><button className="secondary-button" onClick={() => startEditing(investment)} type="button">Editar</button><button className="portfolio-action portfolio-delete" onClick={() => { setItemToDelete(investment); setDeleteError(""); }} type="button">Excluir</button></div>
-                </div>
-              </article>
+              </details>
             );
           })}
-        </div>
+        </>
       ) : <p className="empty-message">Nenhuma aplicação de renda fixa cadastrada.</p>}
 
       <ConfirmDialog confirmLabel="Excluir aplicação" error={deleteError} isLoading={isDeleting} isOpen={Boolean(itemToDelete)} message={itemToDelete ? `A aplicação “${getBondName(itemToDelete)}” será removida.` : ""} onCancel={() => setItemToDelete(null)} onConfirm={confirmDelete} title="Excluir aplicação?" />

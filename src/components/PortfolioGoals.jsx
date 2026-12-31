@@ -1,9 +1,36 @@
 import { useState } from "react";
 import { allocationClasses, projectPortfolio } from "../lib/portfolioGoals";
+import { formatMoney, formatPercent } from "../lib/portfolioFormat";
+import CollapsibleSection from "./CollapsibleSection";
+import { PortfolioIcon } from "./PortfolioParts";
 
-const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const percent = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 });
 const amount = (fields, key) => fields.get(key) === "" ? null : Number(fields.get(key));
+
+/** Mês em que as premissas da projeção alcançam o patrimônio desejado, em até 50 anos. */
+function estimateFinish(current, goals) {
+  const limit = 600;
+  const reaches = (months) => projectPortfolio(current, goals.projectionMonthly, goals.projectionRate, months) >= goals.wealth;
+  for (let months = 1; months <= limit; months += 1) {
+    if (!reaches(months)) continue;
+    const now = new Date();
+    return new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(new Date(now.getFullYear(), now.getMonth() + months, 1));
+  }
+  return "Mais de 50 anos";
+}
+
+function GoalPanel({ icon, title, current, target, finish }) {
+  const progress = current == null ? null : current / target;
+  return <article className="panel goal-panel">
+    <div className="portfolio-panel-head"><h2><PortfolioIcon name={icon} />{title}</h2><strong>{progress == null ? "—" : formatPercent(progress)}</strong></div>
+    <progress aria-label={title} max={target} value={Math.min(Math.max(current ?? 0, 0), target)} />
+    <dl>
+      <div><dt>Atual</dt><dd>{current == null ? "Indisponível" : formatMoney(current)}</dd></div>
+      <div><dt>Faltam</dt><dd className="savings-text">{current == null ? "—" : formatMoney(Math.max(target - current, 0))}</dd></div>
+      {finish && <div><dt>Conclusão estimada</dt><dd>{finish}</dd></div>}
+      <div className="is-target"><dt>Objetivo</dt><dd>{formatMoney(target)}</dd></div>
+    </dl>
+  </article>;
+}
 
 export default function PortfolioGoals({ goals, onSave, summary, monthlyIncome, monthlyDeposits, historyAvailable }) {
   const [message, setMessage] = useState(null);
@@ -34,24 +61,24 @@ export default function PortfolioGoals({ goals, onSave, summary, monthlyIncome, 
     setMessage(error ? { error: true, text: error } : { text: "Metas salvas na sua conta." });
   }
 
-  const metrics = [
-    [summary.hasMissingValues ? "Posições estimadas (sem caixa)" : "Posições (sem caixa)", summary.count ? summary.currentValue : null, goals.wealth],
-    ["Proventos recebidos no mês", historyAvailable ? monthlyIncome : null, goals.income],
-    ["Aportes registrados no mês", historyAvailable ? monthlyDeposits : null, goals.deposit],
-  ];
+  const hasPremises = [goals.projectionMonthly, goals.projectionRate].every(Number.isFinite);
+  const wealth = summary.count ? summary.currentValue : 0;
+  const panels = [
+    { icon: "wealth", title: summary.hasMissingValues ? "Meta de patrimônio (valor estimado)" : "Meta de patrimônio", current: wealth, target: goals.wealth, finish: hasPremises && goals.wealth > wealth ? estimateFinish(wealth, goals) : null },
+    { icon: "dividends", title: "Meta de proventos do mês", current: historyAvailable ? monthlyIncome : null, target: goals.income },
+    { icon: "operations", title: "Meta de aportes do mês", current: historyAvailable ? monthlyDeposits : null, target: goals.deposit },
+  ].filter((panel) => panel.target > 0);
   const canProject = summary.count > 0 && [goals.projectionMonthly, goals.projectionRate, goals.projectionMonths].every(Number.isFinite);
   const projected = canProject ? projectPortfolio(summary.currentValue, goals.projectionMonthly, goals.projectionRate, goals.projectionMonths) : null;
 
   return <>
-    <section className="panel portfolio-history-panel">
-      <h2>Metas da carteira</h2>
-      <p>Metas e premissas ficam na sua conta e valem em qualquer aparelho. O progresso patrimonial usa o valor das posições, sem caixa.</p>
-      <dl className="portfolio-class-totals">
-        {metrics.map(([label, current, target]) => <div key={label}><dt>{label}</dt><dd>
-          {current == null ? "Indisponível" : money.format(current)}
-          {target > 0 && <> de {money.format(target)}{current != null && ` · ${percent.format(current / target)}`}</>}
-        </dd></div>)}
-      </dl>
+    {panels.length === 0 && <section className="panel"><h2>Nenhuma meta criada</h2><p>Preencha abaixo quanto você quer juntar, receber por mês ou aportar por mês.</p></section>}
+    {panels.length > 0 && <div className="goal-panels">{panels.map((panel) => <GoalPanel key={panel.title} {...panel} />)}</div>}
+    {projected != null && <section className="panel portfolio-projection">
+      <span>Projeção em {goals.projectionMonths} meses</span><strong>{formatMoney(projected)}</strong>
+      <p>Com {formatMoney(goals.projectionMonthly)} por mês e {goals.projectionRate.toLocaleString("pt-BR")}% ao ano, sem descontar inflação ou impostos.{summary.hasMissingValues && " O saldo inicial é estimado."}</p>
+    </section>}
+    <CollapsibleSection defaultOpen={panels.length === 0} description="Objetivos, alocação ideal e premissas da projeção. Ficam na sua conta." title="Editar metas">
       <form className="portfolio-goals-form" onSubmit={submit}>
         <fieldset className="portfolio-record-form">
           <legend>Objetivos em reais</legend>
@@ -72,7 +99,6 @@ export default function PortfolioGoals({ goals, onSave, summary, monthlyIncome, 
         <button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? "Salvando..." : "Salvar metas"}</button>
         {message && <p role={message.error ? "alert" : "status"}>{message.text}</p>}
       </form>
-      {projected != null && <p>Projeção em {goals.projectionMonths} meses: <strong>{money.format(projected)}</strong>. Usa aportes no fim de cada mês e a taxa informada, sem descontar inflação ou impostos.{summary.hasMissingValues && " O saldo inicial é estimado."}</p>}
-    </section>
+    </CollapsibleSection>
   </>;
 }

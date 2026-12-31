@@ -1,56 +1,46 @@
-const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
-const percent = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 });
-const colors = {
-  stocks: "var(--action)", fiis: "var(--ochre)", etfs: "var(--terracotta)",
-  "fixed-income": "var(--moss)", treasury: "#a26ad5", crypto: "#438ac4", other: "var(--muted)",
-};
+import { formatMoney, formatPercent, getTone } from "../lib/portfolioFormat";
+import { Change, PortfolioIcon } from "./PortfolioParts";
 
-function AllocationChart({ groups, scope }) {
-  let offset = 0;
-  const slices = [];
-  for (const group of groups) {
-    if (group.currentValue <= 0 || scope.currentValue <= 0) continue;
-    const start = offset;
-    offset = Math.min(offset + group.currentValue / scope.currentValue * 100, 100);
-    slices.push({ ...group, start, end: offset, color: colors[group.key] ?? colors.other });
-  }
-  const gradient = slices.map(({ start, end, color }) => `${color} ${start}% ${end}%`).join(", ");
+/** As quatro caixas do topo do Resumo. */
+export default function PortfolioOverview({ summary, income, performance }) {
+  const capitalGain = (summary.openResult ?? 0) + summary.realizedResult;
+  const profit = capitalGain + income.allTotal;
+  const change = !summary.hasMissingValues && summary.cost > 0 ? summary.openResult / summary.cost : null;
 
   return (
-    <section className="panel portfolio-allocation">
-      <h2>{scope.hasMissingValues ? "Alocação estimada" : "Alocação da carteira"}</h2>
-      {scope.hasMissingValues && <p>Posições sem saldo ou cotação entram pelo custo.</p>}
-      {slices.length === 0 ? <p>Sem saldo disponível para calcular a distribuição.</p> : (
-        <div className="portfolio-allocation-layout">
-          <div className="portfolio-donut" aria-hidden="true" style={{ background: `conic-gradient(${gradient})` }} />
-          <dl>
-            {slices.map((slice) => (
-              <div key={slice.key}>
-                <dt><i aria-hidden="true" style={{ background: slice.color }} />{slice.label}</dt>
-                <dd>{percent.format(slice.currentValue / scope.currentValue)} · {money.format(slice.currentValue)}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      )}
+    <section aria-label="Resumo dos investimentos" className="portfolio-cards">
+      <article className="is-main">
+        <PortfolioIcon name="wealth" />
+        <h2>{summary.hasMissingValues ? "Patrimônio estimado" : "Patrimônio total"}</h2>
+        <p><strong>{formatMoney(summary.currentValue)}</strong>{change !== null && <Change value={change} />}</p>
+        <dl><div><dt>Valor aplicado</dt><dd>{formatMoney(summary.cost)}</dd></div></dl>
+        {summary.hasMissingValues && <small>Ativos sem preço atual entram pelo custo.</small>}
+      </article>
+      <article>
+        <PortfolioIcon name="profit" />
+        <h2>{profit < 0 ? "Prejuízo total" : "Lucro total"}</h2>
+        <p><strong className={getTone(profit)}>{formatMoney(profit)}</strong></p>
+        <dl>
+          <div><dt>Valorização e vendas</dt><dd>{formatMoney(capitalGain)}</dd></div>
+          <div><dt>Proventos</dt><dd>{formatMoney(income.allTotal)}</dd></div>
+        </dl>
+      </article>
+      <article>
+        <PortfolioIcon name="dividends" />
+        <h2>Proventos (12 meses)</h2>
+        <p><strong>{formatMoney(income.trailingTotal)}</strong></p>
+        <dl>
+          <div><dt>Total</dt><dd>{formatMoney(income.allTotal)}</dd></div>
+          <div><dt>A receber</dt><dd>{formatMoney(income.announcedTotal)}</dd></div>
+        </dl>
+      </article>
+      <article className="is-double">
+        <PortfolioIcon name="change" />
+        <div><h2>Variação</h2><p><strong><Change value={change} /></strong></p>
+          <dl><div><dt>{summary.hasMissingValues ? "Variação parcial (R$)" : "Variação (R$)"}</dt><dd>{summary.openResult === null ? "—" : formatMoney(summary.openResult)}</dd></div></dl></div>
+        <div><h2>Rentabilidade</h2><p><strong><Change value={performance.total} /></strong></p>
+          <dl><div><dt>Em 12 meses</dt><dd>{performance.trailing === null ? "Sem histórico" : formatPercent(performance.trailing)}</dd></div></dl></div>
+      </article>
     </section>
-  );
-}
-
-export default function PortfolioOverview({ scope, groups, allocationOnly = false, income = null, performance = null }) {
-  const capitalGain = (scope.openResult ?? 0) + scope.realizedResult;
-  const profit = capitalGain + (income?.allTotal ?? 0);
-  const tone = (value) => value < 0 ? "expense-text" : "income-text";
-
-  return (
-    <>
-      {!allocationOnly && <section className="investment-totals investment-highlights" aria-label="Resumo dos investimentos">
-        <article><span>{scope.hasMissingValues ? "Patrimônio estimado" : "Patrimônio total"}</span><strong>{money.format(scope.currentValue)}</strong><small>Valor aplicado: {money.format(scope.cost)}</small><small>{scope.hasMissingValues ? "Sem preço atual, vale o custo." : `${scope.count} ${scope.count === 1 ? "posição" : "posições"}`}</small></article>
-        <article><span>Lucro total</span><strong className={tone(profit)}>{money.format(profit)}</strong><small>Valorização e vendas: {money.format(capitalGain)}</small><small>Proventos: {money.format(income.allTotal)}</small></article>
-        <article><span>Proventos em 12 meses</span><strong>{money.format(income.trailingTotal)}</strong><small>Total: {money.format(income.allTotal)}</small><small>A receber: {money.format(income.announcedTotal)}</small></article>
-        <article><span>Rentabilidade total</span><strong className={performance?.total == null ? "" : tone(performance.total)}>{performance?.total == null ? "—" : percent.format(performance.total)}</strong><small>{performance ? `12 meses: ${performance.trailing == null ? "ainda sem histórico" : percent.format(performance.trailing)}` : "Calculada para a carteira inteira."}</small></article>
-      </section>}
-      <AllocationChart groups={groups} scope={scope} />
-    </>
   );
 }
