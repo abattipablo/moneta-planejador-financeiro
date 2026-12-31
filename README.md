@@ -95,7 +95,7 @@ Precisa dos avisos acima já instalados.
 - Cada resumo é reservado em `notification_log` antes do envio, então sai no máximo uma vez. Se não chegar em nenhum aparelho, a reserva é desfeita. Todos vêm ligados e são desligados em **Avisos**.
 - Se a API do Render não responder, o resumo sai mesmo assim e diz de quando são os dados. Compras feitas depois do envio, ou que o banco ainda não informou, ficam de fora.
 - O domingo compara os sete dias completos até sábado com os sete anteriores.
-- As notícias vêm da busca em RSS do Google Notícias, feita na função `notify`. Só entra manchete que cita o código do ativo (ou o nome da criptomoeda), dos últimos três dias. A cópia em `news_cache` vale por duas horas, porque o Google recusa consultas seguidas (HTTP 429); na falha, valem as já guardadas.
+- As notícias vêm da busca em RSS do Google Notícias, feita na função `notify`. Só entra manchete que cita o código do ativo (ou o nome da criptomoeda), dos últimos três dias. A cópia em `news_cache` vale por duas horas, porque o Google recusa consultas seguidas (HTTP 429); na falha, valem as já guardadas, e o agendador completa de hora em hora, até as 20h07, começando pelos ativos há mais tempo sem busca.
 - Os gastos seguem as regras do resto do app (`prepareTransactions`, em `src/lib/ownership.js`): o que é de outra pessoa não entra, e o que ela devolveu sem compra identificada é descontado.
 - As contas do resumo ficam em `src/lib/daySummary.js` e os textos e horários em `src/lib/digests.js`, sem depender de tela, para reaproveitar em um widget.
 

@@ -171,6 +171,12 @@ test("domingo: resumo da semana às 9h, separado do da manhã", async () => {
   assert.equal(plain(message.title), "Sua semana: R$ 42,50 em gastos");
 });
 
+test("o agendador completa as notícias mesmo sem resumo para enviar", async () => {
+  const world = createWorld({ time: "2026-12-30T17:07:00Z" });
+  assert.deepEqual(await world.run(), []);
+  assert.equal(world.cache.get("AAAA3").items.length, 1);
+});
+
 test("a tela Hoje só responde a quem está na conta, mesmo com as notícias fora", async () => {
   const world = createWorld({ time: night, news: "fora" });
   assert.equal((await world.ask("outro")).status, 401);
