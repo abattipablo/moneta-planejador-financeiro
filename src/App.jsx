@@ -12,6 +12,7 @@ import Investments from "./pages/Investments";
 import OpenFinance from "./pages/OpenFinance";
 import Overview from "./pages/Overview";
 import Recurring from "./pages/Recurring";
+import Today from "./pages/Today";
 import Tools from "./pages/Tools";
 import Transactions from "./pages/Transactions";
 import { menuItems } from "./lib/menuItems";
@@ -35,6 +36,8 @@ const operationColumns = "id, investment_id, operation_type, quantity, unit_pric
 const fixedIncomeColumns = "*"; // Inclui index_percent quando a atualização do banco já foi aplicada.
 const pageSize = 1000;
 const syncInterval = 6 * 60 * 60 * 1000;
+// Quem abre direto na página Hoje quer ver os gastos de agora.
+const todaySyncInterval = 60 * 60 * 1000;
 
 function formatAccountFromDatabase(account) {
   return {
@@ -518,8 +521,8 @@ function App() {
     autoSyncUserRef.current = userId;
     const oldest = Math.min(...linked.map((account) => Date.parse(account.bankSyncedAt ?? 0) || 0));
     // eslint-disable-next-line react-hooks/set-state-in-effect -- inicia uma consulta externa
-    if (Date.now() - oldest > syncInterval) syncBank();
-  }, [accounts, bankReady, isLoadingData, syncBank, userId]);
+    if (Date.now() - oldest > (activePage === "Hoje" ? todaySyncInterval : syncInterval)) syncBank();
+  }, [accounts, activePage, bankReady, isLoadingData, syncBank, userId]);
 
   /** Grava as categorias escolhidas em grupo. "Resgate" vira transferência, que não conta como receita. */
   async function handleCategorize(changes) {
@@ -1298,6 +1301,21 @@ function App() {
             onNavigate={setActivePage}
             onSync={() => syncBank()}
             onViewTransactions={openTransactions}
+            syncStatus={syncStatus}
+            transactions={allTransactions}
+            userId={userId}
+          />
+        )}
+
+        {activePage === "Hoje" && (
+          <Today
+            accounts={accounts}
+            budgets={budgets}
+            investmentOperations={investmentOperations}
+            investments={investments}
+            marketAssets={market.assets}
+            onNavigate={handleNavigate}
+            onSync={() => syncBank()}
             syncStatus={syncStatus}
             transactions={allTransactions}
             userId={userId}

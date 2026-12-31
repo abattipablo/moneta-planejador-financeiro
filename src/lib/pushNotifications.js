@@ -3,7 +3,7 @@ import { supabase } from "./supabase";
 const isSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 const isApple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
-async function callNotify(body) {
+export async function callNotify(body) {
   const { data, error } = await supabase.functions.invoke("notify", { body });
   if (!error) return data;
   let message = "Os avisos não responderam agora. Tente de novo em alguns minutos.";

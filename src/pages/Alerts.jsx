@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { alertKinds, readAlertSettings } from "../lib/alerts";
+import { digestKinds } from "../lib/digests";
 import { disablePush, enablePush, getPushStatus, testPush } from "../lib/pushNotifications";
 
 const texts = {
@@ -45,6 +46,13 @@ function Alerts({ settings }) {
     setMessage(error ? { error: true, text: error } : { text: "Escolha salva." });
   }
 
+  const renderOption = ({ description, key, label }) => (
+    <label className="alert-option" key={key}>
+      <span><strong>{label}</strong><small>{description}</small></span>
+      <input checked={options[key]} onChange={(event) => changeOption(key, event.target.checked)} type="checkbox" />
+    </label>
+  );
+
   return (
     <section>
       <header className="page-header">
@@ -70,13 +78,14 @@ function Alerts({ settings }) {
 
         <section className="panel">
           <h2>O que avisar</h2>
-          {alertKinds.map(({ description, key, label }) => (
-            <label className="alert-option" key={key}>
-              <span><strong>{label}</strong><small>{description}</small></span>
-              <input checked={options[key]} onChange={(event) => changeOption(key, event.target.checked)} type="checkbox" />
-            </label>
-          ))}
-          <p>Faturas e orçamentos usam os gastos do banco, atualizados sozinhos até duas vezes por dia enquanto os avisos estiverem ligados.</p>
+          {alertKinds.map(renderOption)}
+          <p>Faturas e orçamentos usam os gastos do banco, atualizados sozinhos algumas vezes por dia enquanto os avisos estiverem ligados.</p>
+        </section>
+
+        <section className="panel">
+          <h2>Resumos</h2>
+          {digestKinds.map(renderOption)}
+          <p>Cada resumo chega no máximo uma vez, no horário de Brasília, e abre a página Hoje. O da noite e o de domingo buscam os gastos no banco antes de sair.</p>
         </section>
       </div>
     </section>

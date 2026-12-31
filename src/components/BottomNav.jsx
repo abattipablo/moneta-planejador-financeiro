@@ -1,6 +1,6 @@
 import { menuItems } from "../lib/menuItems.js";
 
-const shortcuts = [["Visão Geral", "Início"], ["Lançamentos", "Lançamentos"], ["Investimentos", "Investir"], ["Contas", "Contas"]];
+const shortcuts = [["Visão Geral", "Início"], ["Hoje", "Hoje"], ["Lançamentos", "Lançamentos"], ["Investimentos", "Investir"]];
 
 /** Barra de atalhos do celular. As outras páginas ficam no menu. */
 function BottomNav({ activePage, onNavigate, onOpenMenu }) {

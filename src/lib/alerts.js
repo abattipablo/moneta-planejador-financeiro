@@ -1,3 +1,4 @@
+import { digestKinds } from "./digests.js";
 import { addDays, CARD_TYPE, expensesByCategory, formatDate, formatMoney, getCardBill } from "./finance.js";
 
 export const alertKinds = [
@@ -8,7 +9,7 @@ export const alertKinds = [
 ];
 
 /** Tudo vem ligado. Só o que a pessoa desligou fica como falso. */
-export const readAlertSettings = (saved) => Object.fromEntries(alertKinds.map(({ key }) => [key, saved?.[key] !== false]));
+export const readAlertSettings = (saved) => Object.fromEntries([...alertKinds, ...digestKinds].map(({ key }) => [key, saved?.[key] !== false]));
 
 const shortDate = (date) => formatDate(date, { day: "2-digit", month: "2-digit" });
 const targetKey = (ticker, price) => `target:${ticker}:${price}`;
