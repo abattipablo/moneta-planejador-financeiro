@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { filterByPeriod, sumOwnExpense } from "../src/lib/finance.js";
+import { prepareTransactions } from "../src/lib/ownership.js";
 import { getBankSync, getHeldAssets, summarizeDividends, summarizePortfolio, summarizeSpending, summarizeWeek } from "../src/lib/daySummary.js";
 import { buildEveningDigest, buildMorningDigest, buildWeeklyDigest, getBrasiliaTime, getDueDigests } from "../src/lib/digests.js";
 
@@ -38,8 +40,8 @@ test("gastos do dia deixam de fora transferências, receitas e itens desconsider
   });
   assert.deepEqual(spending.items.map((item) => item.description), ["Jogo", "Cinema"]);
   assert.equal(spending.total, 110);
-  assert.deepEqual([spending.budget.limit, spending.budget.spent, spending.budget.left], [250, 210, 40]);
-  assert.deepEqual(spending.budget.categories.map((item) => [item.category, item.left]), [["Lazer", -10], ["Saúde", 50]]);
+  assert.deepEqual([spending.budget.limit, spending.budget.spent, spending.budget.left], [250, 280, -30]);
+  assert.deepEqual(spending.budget.categories.map((item) => [item.category, item.left]), [["Lazer", -80], ["Saúde", 50]]);
 });
 
 test("resumo da noite com gastos, sem gastos e com o banco atrasado", () => {
@@ -107,4 +109,54 @@ test("semana compara sete dias completos e lista o que vence", () => {
   const message = buildWeeklyDigest({ bank: null, week, portfolio: summarizePortfolio([], []) });
   assert.equal(plain(message.title), "Sua semana: R$ 100,00 em gastos");
   assert.equal(plain(message.body), "27/12 a 02/01: R$ 50,00 a menos que na anterior.\nVence em breve: CDB R$ 1.000,00 em 05/01 · Fatura Cartão R$ 300,00 em 08/01");
+});
+
+const accounts = [{ id: "c", type: "Cartão de crédito", bankInfo: { pending: [{ id: "pend", date: today, amount: 1500, direction: "purchase", description: "Lanche" }] } }];
+const card = (description, value, date = today) => spend(description, value, date, { accountId: "c", externalId: `x${description}`, classification: "ordinary", ignored: false });
+const pix = (id, value, date = today) => ({ id, externalId: id, accountId: "b", description: "Pix recebido de Maria", counterpart: "Maria", method: "pix", category: "Pix e transferências", type: "income", classification: "ordinary", value, date });
+const sharing = {
+  people: [{ key: "maria", name: "Maria" }],
+  installments: [{ accountId: "c", name: "geladeira", count: 10, amount: 200, own: 50 }],
+};
+
+test("o que é de outra pessoa sai dos gastos de hoje e bate com a Visão Geral", () => {
+  const rows = [card("Tênis da Maria", 300), card("Geladeira", 200), card("Mercado", 40), pix("volta", 300), pix("avulso", 20.5)];
+  const transactions = prepareTransactions(accounts, rows, sharing);
+  const spending = summarizeSpending({ transactions, today, budgets: [{ category: "Lazer", month: "2026-12-01", limitAmount: 500 }] });
+  // 50 da geladeira, 40 do mercado e 15 do lanche pendente. O Pix sem compra vai para a parte da geladeira que era dela.
+  assert.equal(spending.total, 105);
+  assert.equal(spending.total, sumOwnExpense(filterByPeriod(transactions, "days:1", today)));
+  assert.equal(spending.items.find((item) => item.description === "Tênis da Maria").ownValue, 0);
+  assert.equal(spending.budget.spent, 90);
+  const message = buildEveningDigest({ bank: null, spending });
+  assert.match(plain(message.body), /^Geladeira R\$ 50,00 · Mercado R\$ 40,00 · Lanche R\$ 15,00\n/);
+  assert.doesNotMatch(message.body, /Tênis|Tenis/);
+});
+
+test("devolução sem compra identificada desconta do total e aparece no resumo", () => {
+  const spending = summarizeSpending({ transactions: prepareTransactions([], [card("Mercado", 40), pix("avulso", 15)], sharing), today, budgets: [] });
+  assert.deepEqual([spending.total, spending.paidBack], [25, 15]);
+  assert.match(plain(buildEveningDigest({ bank: null, spending }).body), /Já descontados R\$ 15,00 que outras pessoas devolveram\./);
+  const onlyHers = summarizeSpending({ transactions: prepareTransactions([], [card("Tênis", 300), pix("volta", 300)], sharing), today, budgets: [] });
+  assert.equal(buildEveningDigest({ bank: null, spending: onlyHers }).title, "Nenhum gasto registrado hoje");
+});
+
+test("a semana usa a mesma regra", () => {
+  const week = summarizeWeek({ accounts: [], today, transactions: prepareTransactions([], [
+    card("Tênis", 300, "2026-12-28"), pix("volta", 300, "2026-12-29"), card("Geladeira", 200, "2026-12-27"), card("Mercado", 40, "2026-12-18"),
+  ], sharing) });
+  assert.deepEqual([week.total, week.previous], [50, 40]);
+});
+
+test("sem orçamento no mês, repete o último, a não ser que a pessoa tenha apagado todos", () => {
+  const budgets = [{ category: "Lazer", month: "2026-11-01", limitAmount: 80 }];
+  const values = { transactions: [spend("Cinema", 30)], budgets, today };
+  assert.equal(summarizeSpending(values).budget.left, 50);
+  assert.equal(summarizeSpending({ ...values, budgetMonth: "2026-12" }).budget, null);
+});
+
+test("a ordem em que os lançamentos chegam não muda o resultado", () => {
+  const rows = [card("Tênis", 300, "2026-12-28"), card("Bota", 300, "2026-12-27"), pix("volta", 300), card("Mercado", 40)];
+  const total = (list) => sumOwnExpense(prepareTransactions(accounts, list, sharing));
+  assert.equal(total(rows), total([...rows].reverse()));
 });

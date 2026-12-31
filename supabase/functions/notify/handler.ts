@@ -1,5 +1,6 @@
 import { findAlerts, groupAlerts, readAlertSettings } from "../../../src/lib/alerts.js";
-import { getOpeningBalance, getPendingTransactions, planBankImport, readBankFeed } from "../../../src/lib/bankImport.js";
+import { prepareTransactions } from "../../../src/lib/ownership.js";
+import { getOpeningBalance, planBankImport, readBankFeed } from "../../../src/lib/bankImport.js";
 import { getBankSync, getHeldAssets, summarizeDividends, summarizePortfolio, summarizeSpending, summarizeWeek } from "../../../src/lib/daySummary.js";
 import { buildEveningDigest, buildMorningDigest, buildWeeklyDigest, digestKey, getBrasiliaTime, getDueDigests } from "../../../src/lib/digests.js";
 import { buildDividends } from "../../../src/lib/dividendForecast.js";
@@ -118,10 +119,7 @@ export function createNotifyHandler(
     return {
       investments, operations, accounts,
       held: once(async () => getHeldAssets(await investments(), await operations()).slice(0, maxAssets)),
-      transactions: once(async () => {
-        const saved = await readTransactions(user.id);
-        return [...getPendingTransactions(await accounts(), saved), ...saved];
-      }),
+      transactions: once(async () => prepareTransactions(await accounts(), await readTransactions(user.id), user.user_metadata?.sharing)),
       budgets: once(async () => (await readAll("budgets", user.id, "id,category,month,limit_amount"))
         .map((row) => ({ category: row.category, month: row.month, limitAmount: Number(row.limit_amount) }))),
       dividends: once(async () => {
@@ -194,7 +192,9 @@ export function createNotifyHandler(
     const isBehind = isLinked && (syncFailed || !(clock() - Date.parse(syncedAt ?? "") < 4 * 3600_000));
     const bank = isBehind ? { syncedAt } : null;
     if (key === "digestEvening") {
-      return buildEveningDigest({ bank, spending: summarizeSpending({ transactions, budgets: await data.budgets(), today }) });
+      return buildEveningDigest({ bank, spending: summarizeSpending({
+        transactions, budgets: await data.budgets(), budgetMonth: user.user_metadata?.budget_month ?? null, today,
+      }) });
     }
     const held = await data.held();
     const [quotes, bonds] = await Promise.all([
@@ -238,6 +238,7 @@ export function createNotifyHandler(
     const { alerts, rearmed } = findAlerts({
       today, targets, dividends: dividends.items, accounts, transactions, budgets,
       prices: Object.fromEntries(priced.map((item) => [item.ticker, item.price])),
+      budgetMonth: user.user_metadata?.budget_month ?? null,
     });
 
     const remember = (keys: string[]) => write("POST", "notification_log?on_conflict=user_id,key",

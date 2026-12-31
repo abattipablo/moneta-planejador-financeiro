@@ -23,14 +23,14 @@ function openPush(body) {
   return JSON.parse(text.subarray(0, -1).toString());
 }
 
-function createWorld({ time, bank = "ok", news = "ok", quotes = "ok", settings = {}, purchases = [], devices = 1 }) {
+function createWorld({ time, bank = "ok", news = "ok", quotes = "ok", settings = {}, purchases = [], devices = 1, metadata = {}, saved = [] }) {
   const world = {
     time: Date.parse(time), bank, news, quotes, push: 201, log: new Set(), cache: new Map(), pushes: [], calls: [],
     account: { id: "a1", name: "Conta", type: "Conta corrente", opening_balance: 0, bank_id: "b1", bank_info: null, bank_synced_at: "2026-12-29T17:05:00Z" },
-    transactions: [],
+    transactions: [...saved],
   };
   const off = { targets: false, dividends: false, bills: false, budgets: false };
-  const user = { id: userId, email: "dono@exemplo.com", email_confirmed_at: "2026-01-01", user_metadata: { notifications: { ...off, ...settings } } };
+  const user = { id: userId, email: "dono@exemplo.com", email_confirmed_at: "2026-01-01", user_metadata: { ...metadata, notifications: { ...off, ...settings } } };
   const tables = {
     notification_config: () => [{ cron_secret: "segredo", vapid, function_url: "https://db.test/functions/v1/notify" }],
     push_subscriptions: () => Array.from({ length: devices }, (_, index) => ({ user_id: userId, endpoint: `https://fcm.googleapis.com/${index}`, p256dh: toBase64Url(phone.getPublicKey()), auth: toBase64Url(auth) })),
@@ -177,4 +177,26 @@ test("a tela Hoje só responde a quem está na conta, mesmo com as notícias for
   const data = await (await world.ask("dono")).json();
   assert.equal(data.quotes[0].ticker, "AAAA3");
   assert.deepEqual(data.news, { items: [], updatedAt: null, isStale: true });
+});
+
+test("noite: o servidor também separa os gastos de outras pessoas", async () => {
+  const row = (id, type, value, extra) => ({
+    id, account_id: "a1", external_id: id, date: "2026-12-30", type, value, category: "Outros", classification: "ordinary", ignored: false, method: null, counterpart: null, ...extra,
+  });
+  const saved = [
+    row("s1", "expense", 300, { description: "Tênis" }), row("s2", "expense", 40, { description: "Mercado" }),
+    row("s3", "income", 300, { description: "Pix recebido de Maria", counterpart: "Maria", method: "pix", category: "Pix e transferências" }),
+  ];
+  const metadata = { sharing: { people: [{ key: "maria", name: "Maria" }] } };
+  const [message] = await createWorld({ time: night, saved, metadata }).run();
+  assert.equal(plain(message.title), "Gastos de hoje: R$ 40,00");
+  assert.match(plain(message.body), /^Mercado R\$ 40,00\nRestam R\$ 960,00 de R\$ 1\.000,00/);
+  const [everything] = await createWorld({ time: night, saved }).run();
+  assert.equal(plain(everything.title), "Gastos de hoje: R$ 340,00");
+});
+
+test("noite: em mês novo valem os limites do mês anterior", async () => {
+  const time = "2027-01-05T23:07:00Z";
+  assert.match(plain((await createWorld({ time }).run())[0].body), /Restam R\$ 1\.000,00/);
+  assert.doesNotMatch((await createWorld({ time, metadata: { budget_month: "2027-01" } }).run())[0].body, /orçamentos/);
 });

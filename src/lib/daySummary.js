@@ -1,7 +1,10 @@
-import { addDays, countsInBudget, expensesByCategory, getUpcoming, roundMoney, sumType } from "./finance.js";
+import { getMonthBudgets } from "./budgets.js";
+import {
+  addDays, countsInBudget, expensesByCategory, getOwnValue, getUpcoming, roundMoney, sumOwnExpense, sumUnmatched,
+} from "./finance.js";
 
 // Contas do resumo do dia, sem tela nem banco de dados: servem ao app, aos avisos e, no futuro, a um widget.
-// `transactions` deve chegar já com as compras pendentes do cartão (getPendingTransactions).
+// `transactions` deve vir de prepareTransactions: com as pendentes do cartão e a parte de outras pessoas separada.
 
 export const CRYPTO_TYPE = "Criptomoedas";
 
@@ -28,20 +31,23 @@ export function formatSyncTime(syncedAt) {
 
 const isExpense = (item) => item.type === "expense" && countsInBudget(item);
 
-/** Gastos do dia, do maior para o menor, e o que resta dos orçamentos do mês. */
-export function summarizeSpending({ transactions, budgets, today }) {
+/**
+ * Gastos do dia, do maior para o menor, e o que resta dos orçamentos do mês, com as mesmas contas da Visão Geral.
+ * Compras de outras pessoas ficam em `items` com `ownValue` zero e fora do total. `paidBack` já saiu do total.
+ */
+export function summarizeSpending({ transactions, budgets, budgetMonth = null, today }) {
   const month = today.slice(0, 7);
-  const items = transactions.filter((item) => item.date === today && isExpense(item))
-    .sort((first, second) => second.value - first.value);
-  const spent = new Map(expensesByCategory(transactions.filter((item) => item.date?.startsWith(month) && item.date <= today))
+  const rows = transactions.filter((item) => item.date === today);
+  const items = rows.filter(isExpense).sort((first, second) => getOwnValue(second) - getOwnValue(first));
+  const spent = new Map(expensesByCategory(transactions.filter((item) => item.date?.startsWith(month)))
     .map((item) => [item.category, item.total]));
-  const categories = budgets.filter((item) => item.month?.startsWith(month)).map(({ category, limitAmount }) => {
+  const categories = getMonthBudgets(budgets, month, budgetMonth).map(({ category, limitAmount }) => {
     const total = spent.get(category) ?? 0;
     return { category, limit: limitAmount, spent: total, left: roundMoney(limitAmount - total) };
   }).sort((first, second) => first.left / first.limit - second.left / second.limit);
   const sum = (key) => roundMoney(categories.reduce((total, item) => total + item[key], 0));
   return {
-    items, total: sumType(items, "expense"),
+    items, total: sumOwnExpense(rows), paidBack: sumUnmatched(rows),
     budget: categories.length > 0 ? { limit: sum("limit"), spent: sum("spent"), left: sum("left"), categories } : null,
   };
 }
@@ -89,7 +95,7 @@ export function summarizeDividends(dividends, today, days = 30) {
 
 /** Os sete dias completos até ontem contra os sete anteriores, e o que vence nos próximos sete. */
 export function summarizeWeek({ accounts, transactions, fixedIncome = [], today }) {
-  const sumDays = (first, last) => sumType(transactions.filter((item) => item.date >= first && item.date <= last), "expense");
+  const sumDays = (first, last) => sumOwnExpense(transactions.filter((item) => item.date >= first && item.date <= last));
   const limit = addDays(today, 7);
   const maturities = fixedIncome.filter((item) => item.maturityDate >= today && item.maturityDate <= limit)
     .map((item) => ({ key: `bond-${item.id}`, name: item.name, date: item.maturityDate, amount: item.currentAmount ?? item.amountInvested, kind: "Investimento" }));

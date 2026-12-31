@@ -46,13 +46,13 @@ function DividendList({ items, title }) {
 }
 
 function Today({
-  accounts, budgets, investmentOperations, investments, marketAssets, onNavigate, onSync, syncStatus, transactions, userId,
+  accounts, budgetMonth, budgets, investmentOperations, investments, marketAssets, onNavigate, onSync, syncStatus, transactions, userId,
 }) {
   const today = getToday();
   const history = usePortfolioHistory(userId);
   const held = useMemo(() => getHeldAssets(investments, investmentOperations), [investments, investmentOperations]);
   const live = useTodayData(userId, held);
-  const spending = useMemo(() => summarizeSpending({ transactions, budgets, today }), [transactions, budgets, today]);
+  const spending = useMemo(() => summarizeSpending({ transactions, budgets, budgetMonth, today }), [transactions, budgets, budgetMonth, today]);
   const portfolio = useMemo(() => summarizePortfolio(held, live.quotes ?? []), [held, live.quotes]);
   const dividends = useMemo(() => summarizeDividends(buildDividends({
     investments, operations: investmentOperations, assets: marketAssets, payments: history.data.payments, today,
@@ -102,6 +102,7 @@ function Today({
           {spending.items.length > 0
             ? spending.items.map((item) => <TransactionItem accountName={names.get(item.accountId)} key={item.id} showDate={false} transaction={item} />)
             : <p className="empty-message">Nenhum gasto registrado hoje.</p>}
+          {spending.paidBack > 0 && <p className="paid-back-note">Outras pessoas também devolveram {formatMoney(spending.paidBack)} sem compra identificada. Esse valor já saiu do total de hoje.</p>}
         </article>
 
         <article className="panel">

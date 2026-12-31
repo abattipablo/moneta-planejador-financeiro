@@ -37,3 +37,21 @@ test("receita só se repete com três meses e não volta depois de recebida", ()
   assert.equal(findRecurringIncome([...salary, row("2026-12-05", 2950, "income", "Empresa")], "2026-12-24").length, 0);
   assert.equal(findRecurringIncome(salary.filter((item) => item.date > "2026-10"), "2026-12-24").length, 0);
 });
+
+test("separa o dinheiro das faturas que vencem no mês seguinte", () => {
+  const card = (id, bankInfo) => ({ id, name: id, type: "Cartão de crédito", bankInfo });
+  const forecast = (...cards) => forecastMonth({
+    accounts: [{ id: "conta", name: "Conta", type: "Conta corrente", openingBalance: 1000 }, ...cards], transactions: [], dividends: [], today: "2026-12-29",
+  });
+  const open = forecast(card("xp", { bills: [], due: "2027-01-10", estimatedOpen: 30000 }), card("itau", { bills: [], due: "2027-01-08", estimatedOpen: 5000 }));
+  assert.deepEqual([open.balance, open.accountTotal, open.total], [1000, 1000, 650]);
+  assert.deepEqual(open.lines.map((line) => [line.key, line.amount, line.items.map((item) => item.name)]), [["laterBills", -350, ["itau", "xp"]]]);
+
+  // Fechada vencendo no mês e a seguinte já com compras: as duas contam, cada uma uma vez.
+  const closed = forecast(card("xp", { bills: [{ due: "2026-12-30", total: 20000, paid: 0 }], due: "2027-01-30", estimatedOpen: 10000 }));
+  assert.deepEqual([closed.accountTotal, closed.total], [800, 700]);
+  const same = forecast(card("xp", { bills: [{ due: "2027-01-10", total: 20000, paid: 0 }], due: "2027-01-10", estimatedOpen: 20000 }));
+  assert.equal(same.total, 800);
+  assert.equal(forecast(card("xp", { bills: [], due: null, estimatedOpen: 10000 })).total, 900);
+  assert.equal(forecast(card("xp", null), card("nu", { bills: [], due: null, estimatedOpen: null })).total, 1000);
+});

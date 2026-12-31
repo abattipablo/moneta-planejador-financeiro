@@ -1,14 +1,24 @@
 import { useMemo } from "react";
-import { findRecurring, formatDate, formatMoney, formatMonth } from "../lib/finance";
+import InstallmentRow from "../components/InstallmentRow";
+import { findRecurring, formatDate, formatMoney } from "../lib/finance";
+import { readSharing } from "../lib/ownership";
 import { listInstallments } from "../lib/installments";
 
-function Recurring({ accounts, onViewTransactions, transactions }) {
+function Recurring({ accounts, onSaveSharing, onViewTransactions, sharing, transactions }) {
   const items = useMemo(() => findRecurring(transactions), [transactions]);
   const total = items.reduce((sum, item) => sum + item.amount, 0);
-  const installments = useMemo(() => listInstallments(accounts), [accounts]);
+  const rules = useMemo(() => readSharing(sharing).installments, [sharing]);
+  const installments = useMemo(() => listInstallments(accounts, rules), [accounts, rules]);
+  const ownTotal = installments.reduce((sum, item) => sum + item.own, 0);
   const sumInstallments = (key) => installments.reduce((sum, item) => sum + item[key], 0);
   const hasInstallmentData = accounts.some((account) => account.bankInfo?.installments);
   const hasCard = accounts.some((account) => account.bankInfo && account.bankId);
+  /** Uma marcação por compra: vale para as parcelas que já vieram e para as próximas. */
+  function saveOwn(item, own) {
+    const others = rules.filter((rule) => rule !== item.rule);
+    return onSaveSharing({ installments: own === item.amount ? others : [...others, { ...item.target, own }] });
+  }
+
   const increases = items.filter((item) => item.change > 0);
 
   return (
@@ -66,30 +76,13 @@ function Recurring({ accounts, onViewTransactions, transactions }) {
             <div>
               <h2>Compras parceladas</h2>
               {installments.length > 0 && (
-                <p>{formatMoney(sumInstallments("amount"))} na fatura aberta · {formatMoney(sumInstallments("remaining"))} até quitar tudo</p>
+                <p>{formatMoney(sumInstallments("amount"))} na fatura aberta · {formatMoney(sumInstallments("remaining"))} até quitar tudo{ownTotal < sumInstallments("amount") && ` · Sua parte: ${formatMoney(ownTotal)} por mês`}</p>
               )}
             </div>
             <span>{installments.length} {installments.length === 1 ? "compra" : "compras"}</span>
           </div>
           {installments.map((item) => (
-            <article className="recurring-row installment-row" key={item.key}>
-              <div>
-                <strong>{item.name}</strong>
-                <span>{item.cardName}</span>
-              </div>
-              <div>
-                <strong>Parcela {item.number} de {item.count}</strong>
-                <span>{item.number === item.count ? "Última parcela" : item.lastMonth ? `Termina em ${formatMonth(item.lastMonth)}` : `Faltam ${item.count - item.number} depois desta`}</span>
-              </div>
-              <div>
-                <strong>{formatMoney(item.amount)}</strong>
-                <span>Valor da parcela</span>
-              </div>
-              <div>
-                <strong>{formatMoney(item.total)}</strong>
-                <span>Total da compra</span>
-              </div>
-            </article>
+            <InstallmentRow item={item} key={`${item.key}-${item.own}`} onSave={(own) => saveOwn(item, own)} />
           ))}
           {installments.length === 0 && (
             <p className="empty-message">

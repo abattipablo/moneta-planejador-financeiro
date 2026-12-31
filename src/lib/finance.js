@@ -57,9 +57,19 @@ export function countsInBudget(transaction) {
 export const signedValue = (transaction) =>
   transaction.type === "income" ? transaction.value : -transaction.value;
 
+/** A parte do gasto que é da pessoa. O resto foi comprado para alguém que paga de volta. */
+export const getOwnValue = (transaction) => transaction.ownValue ?? transaction.value;
+
+/** Dinheiro devolvido que não bateu com nenhuma compra. */
+export const sumUnmatched = (transactions) =>
+  roundMoney(transactions.reduce((total, item) => total + (item.classification === "payback" ? item.unmatched ?? 0 : 0), 0));
+
+/** Despesas menos tudo o que outras pessoas pagaram de volta. */
+export const sumOwnExpense = (transactions) => roundMoney(Math.max(sumType(transactions, "expense") - sumUnmatched(transactions), 0));
+
 export function sumType(transactions, type) {
   return roundMoney(transactions.reduce((total, transaction) => (
-    transaction.type === type && countsInBudget(transaction) ? total + transaction.value : total
+    transaction.type === type && countsInBudget(transaction) ? total + getOwnValue(transaction) : total
   ), 0));
 }
 
@@ -71,6 +81,10 @@ export function getAccountBalance(account, transactions, today = getToday()) {
 
 export function filterByPeriod(transactions, period, today = getToday()) {
   const [type, value] = period.split(":");
+  if (type === "days") {
+    const start = addDays(today, 1 - Number(value));
+    return transactions.filter((item) => item.date >= start && item.date <= today);
+  }
   if (type !== "range") return transactions.filter((item) => item.date?.startsWith(value));
   const month = today.slice(0, 7);
   const first = shiftMonth(month, 1 - Number(value));
@@ -81,7 +95,7 @@ export function monthlySeries(transactions, lastMonth, count = 6) {
   return Array.from({ length: count }, (_, index) => {
     const month = shiftMonth(lastMonth, index - count + 1);
     const items = transactions.filter((item) => item.date?.startsWith(month));
-    return { month, income: sumType(items, "income"), expense: sumType(items, "expense") };
+    return { month, income: sumType(items, "income"), expense: sumOwnExpense(items) };
   });
 }
 
@@ -89,9 +103,9 @@ export function expensesByCategory(transactions) {
   const totals = new Map();
   for (const item of transactions) {
     if (item.type !== "expense" || !countsInBudget(item)) continue;
-    totals.set(item.category, (totals.get(item.category) ?? 0) + item.value);
+    totals.set(item.category, (totals.get(item.category) ?? 0) + getOwnValue(item));
   }
-  return [...totals].map(([category, total]) => ({ category, total: roundMoney(total) }))
+  return [...totals].map(([category, total]) => ({ category, total: roundMoney(total) })).filter((item) => item.total > 0)
     .sort((first, second) => second.total - first.total);
 }
 
@@ -161,15 +175,6 @@ export function getUpcoming(accounts, transactions, today = getToday(), days = 3
     .sort((first, second) => first.date.localeCompare(second.date));
 }
 
-/** Quanto guardar por mês para chegar na meta até o prazo. */
-export function getMonthlyGoal(goal, today = getToday()) {
-  const missing = roundMoney(goal.targetAmount - goal.savedAmount);
-  if (missing <= 0 || !goal.deadline || goal.deadline < today) return null;
-  const [year, month] = goal.deadline.split("-").map(Number);
-  const [currentYear, currentMonth] = today.split("-").map(Number);
-  return missing / Math.max(1, (year - currentYear) * 12 + month - currentMonth);
-}
-
 // Textos que começam com estes sinais seriam executados como fórmula pela planilha.
 export function csvCell(value) {
   const text = String(value ?? "");
@@ -190,4 +195,11 @@ export function buildCsv(transactions, accounts) {
     csvCell(countsInBudget(item) ? "Sim" : "Não"), csvCell(item.note),
   ]);
   return toCsv(["Data", "Descrição", "Categoria", "Tipo", "Conta", "Valor", "Conta no orçamento", "Observação"], lines);
+}
+
+/** Média de gastos dos três últimos meses fechados que tiveram algum gasto. */
+export function getMonthlyExpense(transactions) {
+  const lastMonth = shiftMonth(getToday().slice(0, 7), -1);
+  const months = monthlySeries(transactions, lastMonth, 3).filter((item) => item.expense > 0);
+  return months.length > 0 ? roundMoney(months.reduce((total, item) => total + item.expense, 0) / months.length) : null;
 }

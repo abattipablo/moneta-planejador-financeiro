@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./App.css";
 import BottomNav from "./components/BottomNav.jsx";
+import PageTabs from "./components/PageTabs";
 import Sidebar from "./components/Sidebar";
 import Accounts from "./pages/Accounts";
 import Alerts from "./pages/Alerts";
@@ -12,16 +13,20 @@ import Investments from "./pages/Investments";
 import OpenFinance from "./pages/OpenFinance";
 import Overview from "./pages/Overview";
 import Recurring from "./pages/Recurring";
+import Retirement from "./pages/Retirement";
 import Today from "./pages/Today";
 import Tools from "./pages/Tools";
 import Transactions from "./pages/Transactions";
-import { menuItems } from "./lib/menuItems";
+import { getMonthBudgets } from "./lib/budgets";
+import { prepareTransactions, readSharing } from "./lib/ownership";
+import { findMenuItem } from "./lib/menuItems";
+import { buildPortfolio } from "./lib/investmentPortfolio";
 import { planB3Import } from "./lib/b3Import";
 import { readLocalGoals } from "./lib/portfolioGoals";
 import { useProfileItem } from "./lib/useProfileItem";
 import { usePriceTargets } from "./lib/usePriceTargets";
 import { bankInvestmentsKey, readBankInvestments } from "./lib/bankInvestments";
-import { getOpeningBalance, getPendingTransactions, planBankImport, readBankFeed } from "./lib/bankImport";
+import { getOpeningBalance, planBankImport, readBankFeed } from "./lib/bankImport";
 import { CARD_TYPE, allCategories, baseCategories, getToday, merchantKey } from "./lib/finance";
 import { supabase } from "./lib/supabase";
 import { callMarketData, useMarketData } from "./lib/useMarketData";
@@ -178,7 +183,7 @@ async function getFunctionErrorMessage(error) {
 /** O toque em um aviso abre o app com a página no endereço. */
 function readStartPage() {
   const page = new URLSearchParams(window.location.search).get("pagina");
-  return menuItems.some((item) => item.label === page) ? page : "Visão Geral";
+  return findMenuItem(page) ? page : "Visão Geral";
 }
 
 function App() {
@@ -192,9 +197,6 @@ function App() {
   const [investmentQuotes, setInvestmentQuotes] = useState({});
   const [fixedIncomeInvestments, setFixedIncomeInvestments] = useState([]);
   const [transactions, setTransactions] = useState([]);
-  // As pendentes entram nas telas e nas somas, mas não podem ser editadas nem gravadas.
-  const allTransactions = useMemo(() => [...getPendingTransactions(accounts, transactions), ...transactions]
-    .sort((first, second) => (second.date ?? "").localeCompare(first.date ?? "")), [accounts, transactions]);
   const [session, setSession] = useState(null);
   const [isLoadingSession, setIsLoadingSession] = useState(true);
   const [isLoadingData, setIsLoadingData] = useState(false);
@@ -207,6 +209,16 @@ function App() {
   const priceTargets = usePriceTargets(session?.user);
   const portfolioGoals = useProfileItem(session?.user, "portfolio_goals", readLocalGoals);
   const alertSettings = useProfileItem(session?.user, "notifications");
+  const budgetMonth = useProfileItem(session?.user, "budget_month");
+  const goalPlans = useProfileItem(session?.user, "goal_plans");
+  const retirementPlan = useProfileItem(session?.user, "retirement_plan");
+  const sharing = useProfileItem(session?.user, "sharing");
+  // As pendentes entram nas telas e nas somas, mas não podem ser editadas nem gravadas.
+  const allTransactions = useMemo(
+    () => prepareTransactions(accounts, transactions, sharing.value), [accounts, sharing.value, transactions],
+  );
+  const saveSharing = (changes) => sharing.save({ ...readSharing(sharing.value), ...changes });
+  const copiedBudgetsRef = useRef(null);
   const [dataError, setDataError] = useState("");
   const [theme, setTheme] = useState(() => {
     const savedTheme = localStorage.getItem("moneta-theme");
@@ -793,6 +805,13 @@ function App() {
     return null;
   }
 
+  /** De onde vem o dinheiro da meta e quanto a pessoa guarda por mês. */
+  function handleSaveGoalPlan(goalId, plan) {
+    const ids = new Set([...goals.map((goal) => goal.id), goalId]);
+    const kept = Object.entries(goalPlans.value ?? {}).filter(([id]) => id !== goalId && ids.has(id));
+    return goalPlans.save(Object.fromEntries(plan ? [...kept, [goalId, plan]] : kept));
+  }
+
   async function handleAddGoal(newGoal) {
     const { data, error } = await supabase
       .from("goals")
@@ -809,6 +828,9 @@ function App() {
     if (error) return error.message;
 
     setGoals((currentGoals) => [formatGoalFromDatabase(data), ...currentGoals]);
+    // A meta já existe: devolver erro aqui faria a pessoa criar outra igual.
+    setDataError(await handleSaveGoalPlan(data.id, newGoal.plan)
+      ? "A meta foi salva, mas o plano dela não. Abra a meta em Editar e salve de novo." : "");
 
     return null;
   }
@@ -834,7 +856,7 @@ function App() {
       ),
     );
 
-    return null;
+    return handleSaveGoalPlan(data.id, updatedGoal.plan);
   }
 
   async function handleDeleteGoal(goalId) {
@@ -843,6 +865,8 @@ function App() {
     if (error) return error.message;
 
     setGoals((currentGoals) => currentGoals.filter((goal) => goal.id !== goalId));
+    // Um plano que sobrar não aparece em lugar nenhum, então não vale mostrar erro.
+    if (goalPlans.value?.[goalId]) await handleSaveGoalPlan(goalId, null);
 
     return null;
   }
@@ -1226,6 +1250,27 @@ function App() {
     fixedIncome: fixedIncomeInvestments, today: getToday(), onPrices: handleMarketPrices,
   });
 
+  // Os limites se repetem: na primeira abertura do mês, copia os do último mês que tinha.
+  const hasBudgetMonth = budgetMonth.version > 0;
+  useEffect(() => {
+    const month = getToday().slice(0, 7);
+    if (!userId || isLoadingData || !hasBudgetMonth || budgets.length === 0 || budgetMonth.value === month) return;
+    if (copiedBudgetsRef.current === `${userId}:${month}`) return;
+    copiedBudgetsRef.current = `${userId}:${month}`;
+    const repeated = getMonthBudgets(budgets, month).filter((item) => !item.month.startsWith(month));
+    async function repeat() {
+      if (repeated.length > 0 && await handleCopyBudgets(repeated, month)) return;
+      await budgetMonth.save(month);
+    }
+    repeat();
+    // Roda uma vez por mês, então só acompanha o que diz se os dados já chegaram.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, isLoadingData, hasBudgetMonth, budgetMonth.value, budgets.length]);
+
+  const portfolio = useMemo(() => buildPortfolio({
+    investments, investmentOperations, investmentQuotes, fixedIncomeInvestments: market.fixedIncome,
+  }), [investments, investmentOperations, investmentQuotes, market.fixedIncome]);
+
   if (isLoadingSession) {
     return <main className="auth-loading">Carregando Moneta...</main>;
   }
@@ -1289,6 +1334,8 @@ function App() {
       <main className="content">
         {dataError && <p className="data-error" role="alert">{dataError}</p>}
 
+        <PageTabs activePage={activePage} onNavigate={handleNavigate} />
+
         {activePage === "Visão Geral" && (
           <Overview
             accounts={accounts}
@@ -1310,6 +1357,7 @@ function App() {
         {activePage === "Hoje" && (
           <Today
             accounts={accounts}
+            budgetMonth={budgetMonth.value}
             budgets={budgets}
             investmentOperations={investmentOperations}
             investments={investments}
@@ -1345,6 +1393,7 @@ function App() {
             onCategorize={handleCategorize}
             onAddTransaction={handleAddTransaction}
             onDeleteTransaction={handleDeleteTransaction}
+            onKeepMine={(id) => saveSharing({ mine: [...readSharing(sharing.value).mine, id].slice(-200) })}
             onToggleIgnored={handleToggleIgnored}
             onUpdateTransaction={handleUpdateTransaction}
             onViewAccounts={() => setActivePage("Contas")}
@@ -1371,7 +1420,9 @@ function App() {
             onAddBudget={handleAddBudget}
             onCopyBudgets={handleCopyBudgets}
             onDeleteBudget={handleDeleteBudget}
+            onSaveSharing={saveSharing}
             onUpdateBudget={handleUpdateBudget}
+            sharing={sharing.value}
             transactions={allTransactions}
           />
         )}
@@ -1379,7 +1430,9 @@ function App() {
         {activePage === "Recorrências" && (
           <Recurring
             accounts={accounts}
+            onSaveSharing={saveSharing}
             onViewTransactions={openTransactions}
+            sharing={sharing.value}
             transactions={allTransactions}
           />
         )}
@@ -1396,11 +1449,21 @@ function App() {
 
         {activePage === "Metas" && (
           <Goals
+            accounts={accounts}
+            fixedIncome={market.fixedIncome}
             goals={goals}
             onAddGoal={handleAddGoal}
             onDeleteGoal={handleDeleteGoal}
+            onSavePlan={handleSaveGoalPlan}
             onUpdateGoal={handleUpdateGoal}
+            plans={goalPlans.value ?? {}}
+            portfolio={portfolio}
+            transactions={allTransactions}
           />
+        )}
+
+        {activePage === "Aposentadoria" && (
+          <Retirement key={retirementPlan.version} plan={retirementPlan} portfolioValue={portfolio.summary.currentValue} />
         )}
 
         {activePage === "Ferramentas" && (

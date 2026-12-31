@@ -1,5 +1,5 @@
 import { formatSyncTime } from "./daySummary.js";
-import { formatDate, formatMoney } from "./finance.js";
+import { formatDate, formatMoney, getOwnValue } from "./finance.js";
 
 // `from` e `to` são as horas de Brasília em que o resumo pode sair. Depois da primeira, só sai se as anteriores falharam.
 export const digestKinds = [
@@ -55,9 +55,11 @@ export function buildMorningDigest({ dividends, news, portfolio, today }) {
 }
 
 export function buildEveningDigest({ bank, spending }) {
-  const { budget, items, total } = spending;
+  const { budget, paidBack, total } = spending;
+  const items = spending.items.filter((item) => getOwnValue(item) > 0);
   return message(items.length > 0 ? `Gastos de hoje: ${formatMoney(total)}` : "Nenhum gasto registrado hoje", [
-    items.length > 0 && join(items, 3, (item) => `${item.counterpart || item.description} ${formatMoney(item.value)}`),
+    items.length > 0 && join(items, 3, (item) => `${item.counterpart || item.description} ${formatMoney(getOwnValue(item))}`),
+    paidBack > 0 && `Já descontados ${formatMoney(paidBack)} que outras pessoas devolveram.`,
     budget && (budget.left >= 0
       ? `Restam ${formatMoney(budget.left)} de ${formatMoney(budget.limit)} nos orçamentos do mês.`
       : `Os orçamentos do mês passaram em ${formatMoney(-budget.left)}.`),

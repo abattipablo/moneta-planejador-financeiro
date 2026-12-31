@@ -1,28 +1,27 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import ConfirmDialog from "../components/ConfirmDialog";
+import GoalCard from "../components/GoalCard";
 import NumberInput from "../components/NumberInput";
-import { getMonthlyGoal } from "../lib/finance";
+import { formatMoney, getMonthlyExpense, getToday, normalizeText } from "../lib/finance";
+import { isSourceTaken, listGoalSources, resolveGoal } from "../lib/goalPlans";
 
-const currencyFormatter = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-});
-
-function formatDeadline(deadline) {
-  if (!deadline) return "Sem prazo definido";
-
-  return `Prazo: ${new Intl.DateTimeFormat("pt-BR").format(
-    new Date(`${deadline}T12:00:00`),
-  )}`;
-}
-
-function Goals({ goals, onAddGoal, onDeleteGoal, onUpdateGoal }) {
+function Goals({
+  accounts, fixedIncome, goals: savedGoals, onAddGoal, onDeleteGoal, onSavePlan, onUpdateGoal, plans, portfolio, transactions,
+}) {
+  const today = getToday();
+  const sources = useMemo(
+    () => listGoalSources({ accounts, fixedIncome, portfolio, today, transactions }), [accounts, fixedIncome, portfolio, today, transactions],
+  );
+  const goals = savedGoals.map((goal) => resolveGoal(goal, plans[goal.id], sources));
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [name, setName] = useState("");
   const [targetAmount, setTargetAmount] = useState("");
   const [savedAmount, setSavedAmount] = useState("");
   const [deadline, setDeadline] = useState("");
+  const [source, setSource] = useState("");
+  const [monthly, setMonthly] = useState("");
+  const [rate, setRate] = useState("");
   const [formError, setFormError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [goalToDelete, setGoalToDelete] = useState(null);
@@ -32,7 +31,21 @@ function Goals({ goals, onAddGoal, onDeleteGoal, onUpdateGoal }) {
   const totalTarget = goals.reduce((total, goal) => total + goal.targetAmount, 0);
   const totalSaved = goals.reduce((total, goal) => total + goal.savedAmount, 0);
 
+  const chosenSource = sources.find((item) => item.key === source);
+  const usedSources = goals.filter((goal) => goal.id !== editingId && goal.source).map((goal) => goal.sourceKey);
+  const monthlyExpense = getMonthlyExpense(transactions);
+  const hasReserve = goals.some((goal) => /reserva|emergencia/.test(normalizeText(goal.name)));
+
+  function startReserve() {
+    setName("Reserva de emergência");
+    setTargetAmount(String(Math.ceil(monthlyExpense * 6 / 100) * 100));
+    setShowForm(true);
+  }
+
   function resetForm() {
+    setSource("");
+    setMonthly("");
+    setRate("");
     setEditingId(null);
     setName("");
     setTargetAmount("");
@@ -53,6 +66,9 @@ function Goals({ goals, onAddGoal, onDeleteGoal, onUpdateGoal }) {
     setTargetAmount(String(goal.targetAmount));
     setSavedAmount(String(goal.savedAmount));
     setDeadline(goal.deadline ?? "");
+    setSource(goal.source ? goal.sourceKey : "");
+    setMonthly(goal.monthly ? String(goal.monthly) : "");
+    setRate(goal.rate ? String(goal.rate) : "");
     setFormError("");
     setShowForm(true);
   }
@@ -65,8 +81,9 @@ function Goals({ goals, onAddGoal, onDeleteGoal, onUpdateGoal }) {
     const goalData = {
       name: name.trim(),
       targetAmount: Number(targetAmount),
-      savedAmount: Number(savedAmount || 0),
+      savedAmount: chosenSource ? Math.max(chosenSource.value, 0) : Number(savedAmount || 0),
       deadline: deadline || null,
+      plan: { source, monthly: Number(monthly || 0), rate: Number(rate || 0) },
     };
     const error = editingId
       ? await onUpdateGoal({ id: editingId, ...goalData })
@@ -101,7 +118,7 @@ function Goals({ goals, onAddGoal, onDeleteGoal, onUpdateGoal }) {
       <header className="page-header">
         <div>
           <h1>Metas</h1>
-          <p>Transforme seus planos em objetivos financeiros acompanháveis.</p>
+          <p>Veja quando você chega lá guardando um valor por mês.</p>
         </div>
 
         {!showForm && (
@@ -136,9 +153,38 @@ function Goals({ goals, onAddGoal, onDeleteGoal, onUpdateGoal }) {
             <NumberInput id="goal-target" min={0.01} onChange={setTargetAmount} prefix="R$" required value={targetAmount} />
           </label>
 
-          <label className="form-field" htmlFor="goal-saved">
-            Valor já guardado
-            <NumberInput id="goal-saved" min={0} onChange={setSavedAmount} prefix="R$" value={savedAmount} />
+          <label className="form-field" htmlFor="goal-source">
+            Onde está o dinheiro
+            <select id="goal-source" onChange={(event) => setSource(event.target.value)} value={source}>
+              <option value="">Vou digitar o valor</option>
+              {["Contas", "Investimentos"].filter((group) => sources.some((item) => item.group === group)).map((group) => (
+                <optgroup key={group} label={group}>
+                  {sources.filter((item) => item.group === group).map((item) => {
+                    const isTaken = isSourceTaken(item.key, usedSources);
+                    return <option disabled={isTaken} key={item.key} value={item.key}>{item.label} · {formatMoney(item.value)}{isTaken && " (já em outra meta)"}</option>;
+                  })}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+
+          {chosenSource ? (
+            <p className="form-field goal-source-note">Já guardado<span><strong>{formatMoney(Math.max(chosenSource.value, 0))}</strong> e muda sozinho com o saldo.</span></p>
+          ) : (
+            <label className="form-field" htmlFor="goal-saved">
+              Valor já guardado
+              <NumberInput id="goal-saved" min={0} onChange={setSavedAmount} prefix="R$" value={savedAmount} />
+            </label>
+          )}
+
+          <label className="form-field" htmlFor="goal-month">
+            Quanto vai guardar por mês
+            <NumberInput id="goal-month" min={0} onChange={setMonthly} prefix="R$" value={monthly} />
+          </label>
+
+          <label className="form-field" htmlFor="goal-rate">
+            Rendimento ao ano
+            <NumberInput id="goal-rate" min={0} onChange={setRate} placeholder="0 se fica parado" suffix="%" value={rate} />
           </label>
 
           <label className="form-field" htmlFor="goal-deadline">
@@ -166,17 +212,24 @@ function Goals({ goals, onAddGoal, onDeleteGoal, onUpdateGoal }) {
           <section className="goal-totals" aria-label="Resumo das metas">
             <article>
               <span>Total das metas</span>
-              <strong>{currencyFormatter.format(totalTarget)}</strong>
+              <strong>{formatMoney(totalTarget)}</strong>
             </article>
             <article>
               <span>Já guardado</span>
-              <strong className="income-text">{currencyFormatter.format(totalSaved)}</strong>
+              <strong className="income-text">{formatMoney(totalSaved)}</strong>
             </article>
             <article>
               <span>Falta alcançar</span>
-              <strong>{currencyFormatter.format(Math.max(totalTarget - totalSaved, 0))}</strong>
+              <strong>{formatMoney(Math.max(totalTarget - totalSaved, 0))}</strong>
             </article>
           </section>
+
+          {!hasReserve && monthlyExpense > 0 && (
+            <section className="review-banner goal-reserve">
+              <p><strong>Falta a reserva de emergência.</strong> Você gasta perto de {formatMoney(monthlyExpense)} por mês. Seis meses de proteção dão {formatMoney(monthlyExpense * 6)}.</p>
+              <button className="secondary-button" onClick={startReserve} type="button">Criar essa meta</button>
+            </section>
+          )}
 
           <section className="goal-list panel" aria-label="Lista de metas">
             <div className="panel-title-row">
@@ -189,61 +242,15 @@ function Goals({ goals, onAddGoal, onDeleteGoal, onUpdateGoal }) {
 
             {goals.length > 0 ? (
               <div className="goal-cards">
-                {goals.map((goal) => {
-                  const percentage = (goal.savedAmount / goal.targetAmount) * 100;
-                  const isCompleted = percentage >= 100;
-                  const monthlyAmount = getMonthlyGoal(goal);
-
-                  return (
-                    <article className="goal-card" key={goal.id}>
-                      <div className="goal-card-header">
-                        <div>
-                          <span>{isCompleted ? "Meta concluída" : formatDeadline(goal.deadline)}</span>
-                          <h3>{goal.name}</h3>
-                        </div>
-                        <strong>{`${Math.floor(Math.min(percentage, 100))}%`}</strong>
-                      </div>
-
-                      <div className="goal-progress" aria-label={`${percentage.toFixed(0)}% da meta alcançada`}>
-                        <span
-                          className={isCompleted ? "completed" : ""}
-                          style={{ width: `${Math.min(percentage, 100)}%` }}
-                        />
-                      </div>
-
-                      <div className="goal-values">
-                        <span>
-                          Guardado <strong>{currencyFormatter.format(goal.savedAmount)}</strong>
-                        </span>
-                        <span>
-                          Meta <strong>{currencyFormatter.format(goal.targetAmount)}</strong>
-                        </span>
-                      </div>
-
-                      {monthlyAmount && (
-                        <p className="goal-hint">
-                          Guarde <strong>{currencyFormatter.format(monthlyAmount)}</strong> por mês para chegar no prazo.
-                        </p>
-                      )}
-
-                      <div className="goal-actions">
-                        <button className="edit-button" onClick={() => handleEditClick(goal)} type="button">
-                          Editar
-                        </button>
-                        <button
-                          className="delete-button"
-                          onClick={() => {
-                            setGoalToDelete(goal);
-                            setDeleteError("");
-                          }}
-                          type="button"
-                        >
-                          Excluir
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
+                {goals.map((goal) => (
+                  <GoalCard
+                    goal={goal} key={goal.id} onEdit={() => handleEditClick(goal)} onSavePlan={onSavePlan} today={today}
+                    onDelete={() => {
+                      setGoalToDelete(goal);
+                      setDeleteError("");
+                    }}
+                  />
+                ))}
               </div>
             ) : (
               <p className="empty-message">Nenhuma meta cadastrada ainda.</p>

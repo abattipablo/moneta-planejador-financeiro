@@ -1,7 +1,10 @@
 import { useState } from "react";
 import ConfirmDialog from "../components/ConfirmDialog";
+import BudgetSuggestions from "../components/BudgetSuggestions";
+import PaybackPeople from "../components/PaybackPeople";
 import NumberInput from "../components/NumberInput";
-import { countsInBudget, expenseCategories, shiftMonth } from "../lib/finance";
+import { projectBudget } from "../lib/budgets";
+import { countsInBudget, expenseCategories, getOwnValue, getToday, shiftMonth } from "../lib/finance";
 
 
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
@@ -29,7 +32,9 @@ function Budgets({
   onAddBudget,
   onCopyBudgets,
   onDeleteBudget,
+  onSaveSharing,
   onUpdateBudget,
+  sharing,
   transactions,
 }) {
   const [selectedMonth, setSelectedMonth] = useState(getCurrentMonth());
@@ -56,7 +61,7 @@ function Budgets({
       (totals, transaction) => ({
         ...totals,
         [transaction.category]:
-          (totals[transaction.category] ?? 0) + transaction.value,
+          (totals[transaction.category] ?? 0) + getOwnValue(transaction),
       }),
       {},
     );
@@ -73,6 +78,12 @@ function Budgets({
   const previousBudgets = selectedMonth
     ? budgets.filter((budget) => budget.month.startsWith(shiftMonth(selectedMonth, -1)))
     : [];
+
+  const today = getToday();
+  const isCurrentMonth = selectedMonth === today.slice(0, 7);
+  const daysLeft = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0).getDate() - Number(today.slice(8)) + 1;
+  const outside = Object.entries(expensesByCategory)
+    .reduce((total, [item, value]) => monthBudgets.some((budget) => budget.category === item) ? total : total + value, 0);
 
   async function handleCopyPrevious() {
     setFormError("");
@@ -155,7 +166,7 @@ function Budgets({
       <header className="page-header">
         <div>
           <h1>Orçamentos</h1>
-          <p>Defina limites mensais e acompanhe seus gastos por categoria.</p>
+          <p>Limites por categoria, que se repetem todo mês.</p>
         </div>
 
         <div className="budget-header-actions">
@@ -232,11 +243,20 @@ function Budgets({
             </article>
           </section>
 
+          <PaybackPeople onSave={onSaveSharing} sharing={sharing} today={today} transactions={transactions} />
+
+          {selectedMonth >= today.slice(0, 7) && (
+            <BudgetSuggestions
+              key={selectedMonth} currentMonth={today.slice(0, 7)} monthBudgets={monthBudgets}
+              onSave={(items) => onCopyBudgets(items, selectedMonth)} transactions={transactions}
+            />
+          )}
+
           <section className="budget-list panel" aria-label="Lista de orçamentos">
             <div className="panel-title-row">
               <div>
                 <h2>Orçamentos de {formatMonthLabel(selectedMonth)}</h2>
-                <p>O gasto é calculado pelos seus lançamentos de despesa.</p>
+                <p>{monthBudgets.length > 0 && outside > 0 ? `Fora dos limites, você gastou ${currencyFormatter.format(outside)} em outras categorias.` : "O gasto é calculado pelos seus lançamentos de despesa."}</p>
               </div>
               <span>{monthBudgets.length} {monthBudgets.length === 1 ? "orçamento" : "orçamentos"}</span>
             </div>
@@ -248,6 +268,8 @@ function Budgets({
                   const percentage = (spent / budget.limitAmount) * 100;
                   const isOverLimit = percentage > 100;
                   const isNearLimit = percentage >= 80 && !isOverLimit;
+                  const projected = isCurrentMonth ? projectBudget({ category: budget.category, transactions, today }) : null;
+                  const willExceed = !isOverLimit && projected > budget.limitAmount;
 
                   return (
                     <article className="budget-card" key={budget.id}>
@@ -269,6 +291,14 @@ function Budgets({
                           style={{ width: `${Math.min(percentage, 100)}%` }}
                         />
                       </div>
+
+                      {isCurrentMonth && !isOverLimit && (
+                        <p className={willExceed ? "budget-pace is-warning" : "budget-pace"}>
+                          {willExceed && <strong>Deve passar do limite. </strong>}
+                          {projected !== null && `No seu ritmo, fecha o mês em ${currencyFormatter.format(projected)}. `}
+                          {budget.limitAmount > spent && `Para não passar, gaste até ${currencyFormatter.format((budget.limitAmount - spent) / daysLeft)} por dia.`}
+                        </p>
+                      )}
 
                       <div className="budget-card-footer">
                         <span className={isOverLimit ? "expense-text" : "income-text"}>
