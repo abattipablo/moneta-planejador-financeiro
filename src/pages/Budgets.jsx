@@ -5,8 +5,8 @@ import BudgetReview from "../components/BudgetReview";
 import BudgetSuggestions from "../components/BudgetSuggestions";
 import PaybackPeople from "../components/PaybackPeople";
 import NumberInput from "../components/NumberInput";
-import { getBudgetPlan, getGeneralBudgets, getLimitHistory, projectBudget } from "../lib/budgets";
-import { countsInBudget, expenseCategories, getOwnValue, getToday } from "../lib/finance";
+import { defaultInvesting, getBudgetPlan, getGeneralBudgets, getLimitHistory, getPlannedInvestment, projectBudget } from "../lib/budgets";
+import { countsInBudget, expenseCategories, getOwnValue, getToday, sumType } from "../lib/finance";
 
 
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
@@ -32,8 +32,10 @@ function Budgets({
   budgetMonth,
   budgets,
   categories,
+  investingPlan,
   onAddBudgets,
   onDeleteBudget,
+  onSaveInvesting,
   onSaveSharing,
   onUpdateBudget,
   sharing,
@@ -80,7 +82,11 @@ function Budgets({
 
   const isCurrentMonth = selectedMonth === currentMonth;
   const daysLeft = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0).getDate() - Number(today.slice(8)) + 1;
-  const plan = getBudgetPlan({ transactions, limits: monthBudgets, currentMonth });
+  const investing = investingPlan ?? defaultInvesting;
+  const year = Number(selectedMonth.slice(0, 4));
+  const invested = getPlannedInvestment(investing, year);
+  const investedNow = isCurrentMonth ? sumType(transactions.filter((item) => item.date?.startsWith(currentMonth)), "investment") : null;
+  const plan = getBudgetPlan({ invested, transactions, limits: monthBudgets, currentMonth });
   const outside = Object.entries(expensesByCategory)
     .reduce((total, [item, value]) => monthBudgets.some((budget) => budget.category === item) ? total : total + value, 0);
 
@@ -234,8 +240,8 @@ function Budgets({
 
           {!isPast && (
             <BudgetSuggestions
-              currentMonth={currentMonth} monthBudgets={monthBudgets}
-              onSave={onAddBudgets} transactions={transactions}
+              currentMonth={currentMonth} invested={invested} investing={investing} monthBudgets={monthBudgets}
+              onSave={onAddBudgets} transactions={transactions} year={year}
             />
           )}
 
@@ -248,7 +254,7 @@ function Budgets({
               <span>{monthBudgets.length} {monthBudgets.length === 1 ? "limite" : "limites"}</span>
             </div>
 
-            {!isPast && monthBudgets.length > 0 && <BudgetPlan plan={plan} />}
+            {!isPast && monthBudgets.length > 0 && <BudgetPlan done={investedNow} investing={investing} key={year} onSave={onSaveInvesting} plan={plan} year={year} />}
 
             {monthBudgets.length > 0 ? (
               <div className="budget-cards">

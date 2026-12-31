@@ -27,7 +27,7 @@ function GoalCard({ goal, onDelete, onEdit, onSavePlan, today }) {
 
   async function handleSave() {
     setIsSaving(true);
-    const result = await onSavePlan(goal.id, { source: goal.sourceKey, rate: goal.rate, monthly: roundMoney(monthly) });
+    const result = await onSavePlan(goal.id, { sources: goal.sourceKeys, rate: goal.rate, monthly: roundMoney(monthly) });
     setIsSaving(false);
     setError(result ?? "");
     if (!result) setTyped(null);
@@ -51,8 +51,13 @@ function GoalCard({ goal, onDelete, onEdit, onSavePlan, today }) {
         <span>Guardado <strong>{formatMoney(goal.savedAmount)}</strong></span>
         <span>Meta <strong>{formatMoney(goal.targetAmount)}</strong></span>
       </div>
-      {goal.source && <p className="goal-hint">O valor guardado acompanha <strong>{goal.source.label}</strong>.</p>}
-      {goal.isSourceMissing && <p className="expense-text goal-hint" role="alert">O lugar ligado a esta meta não existe mais. Toque em Editar e escolha outro.</p>}
+      {goal.sources.length > 0 && (
+        <p className="goal-hint">
+          O valor guardado acompanha <strong>{goal.sources.slice(0, 3).map((item) => item.label).join(", ")}</strong>
+          {goal.sources.length > 3 && ` e mais ${goal.sources.length - 3}`}.
+        </p>
+      )}
+      {goal.isSourceMissing && <p className="expense-text goal-hint" role="alert">Um dos lugares ligados a esta meta não existe mais. Toque em Editar e confira onde está o dinheiro.</p>}
 
       {!plan.isDone && (
         <div className="goal-plan">

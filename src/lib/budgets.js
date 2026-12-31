@@ -56,11 +56,18 @@ export function getUsualIncome(transactions, currentMonth) {
   return roundMoney(sum(transactions.filter((item) => item.category === "Salário")) || sum(transactions));
 }
 
-/** Divisão de um mês comum: renda, limites, o que costuma ser investido e a sobra. */
-export function getBudgetPlan({ transactions, limits, currentMonth }) {
-  const months = getHistoryMonths(transactions, currentMonth);
+/** Quanto investir por mês antes de a pessoa mudar. Os 8% são perto de 4% de inflação e mais 4% de aumento de verdade. */
+export const defaultInvesting = { amount: 900, raise: 8, year: 2026 };
+
+/** Valor do ano pedido, em reais inteiros: sobe todo janeiro a partir do ano em que foi definido. */
+export function getPlannedInvestment({ amount, raise, year }, wantedYear) {
+  const years = Math.max(wantedYear - year, 0);
+  return years === 0 ? amount : Math.round(amount * (1 + raise / 100) ** years);
+}
+
+/** Divisão de um mês comum: renda, limites, investimento planejado e a sobra. */
+export function getBudgetPlan({ transactions, limits, currentMonth, invested }) {
   const income = getUsualIncome(transactions, currentMonth);
-  const invested = roundMoney(median(months.map((month) => sumType(transactions.filter((item) => item.date?.startsWith(month)), "investment"))));
   const total = roundMoney(limits.reduce((sum, item) => sum + item.limitAmount, 0));
   return { income, invested, limits: total, left: roundMoney(income - total - invested) };
 }

@@ -211,6 +211,7 @@ function App() {
   const alertSettings = useProfileItem(session?.user, "notifications");
   const budgetMonth = useProfileItem(session?.user, "budget_month");
   const goalPlans = useProfileItem(session?.user, "goal_plans");
+  const investingPlan = useProfileItem(session?.user, "investing_plan");
   const retirementPlan = useProfileItem(session?.user, "retirement_plan");
   const sharing = useProfileItem(session?.user, "sharing");
   // As pendentes entram nas telas e nas somas, mas não podem ser editadas nem gravadas.
@@ -1395,8 +1396,10 @@ function App() {
             budgetMonth={budgetMonth.value ?? null}
             budgets={budgets}
             categories={categories}
+            investingPlan={investingPlan.value}
             onAddBudgets={handleAddBudgets}
             onDeleteBudget={handleDeleteBudget}
+            onSaveInvesting={investingPlan.save}
             onSaveSharing={saveSharing}
             onUpdateBudget={handleUpdateBudget}
             sharing={sharing.value}

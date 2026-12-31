@@ -3,7 +3,7 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import GoalCard from "../components/GoalCard";
 import NumberInput from "../components/NumberInput";
 import { formatMoney, getMonthlyExpense, getToday, normalizeText } from "../lib/finance";
-import { isSourceTaken, listGoalSources, resolveGoal } from "../lib/goalPlans";
+import { isSourceTaken, listGoalSources, resolveGoal, sumSources } from "../lib/goalPlans";
 
 function Goals({
   accounts, fixedIncome, goals: savedGoals, onAddGoal, onDeleteGoal, onSavePlan, onUpdateGoal, plans, portfolio, transactions,
@@ -19,7 +19,7 @@ function Goals({
   const [targetAmount, setTargetAmount] = useState("");
   const [savedAmount, setSavedAmount] = useState("");
   const [deadline, setDeadline] = useState("");
-  const [source, setSource] = useState("");
+  const [chosen, setChosen] = useState([]);
   const [monthly, setMonthly] = useState("");
   const [rate, setRate] = useState("");
   const [formError, setFormError] = useState("");
@@ -31,8 +31,8 @@ function Goals({
   const totalTarget = goals.reduce((total, goal) => total + goal.targetAmount, 0);
   const totalSaved = goals.reduce((total, goal) => total + goal.savedAmount, 0);
 
-  const chosenSource = sources.find((item) => item.key === source);
-  const usedSources = goals.filter((goal) => goal.id !== editingId && goal.source).map((goal) => goal.sourceKey);
+  const chosenSources = sources.filter((item) => chosen.includes(item.key));
+  const otherGoals = goals.filter((goal) => goal.id !== editingId);
   const monthlyExpense = getMonthlyExpense(transactions);
   const hasReserve = goals.some((goal) => /reserva|emergencia/.test(normalizeText(goal.name)));
 
@@ -43,7 +43,7 @@ function Goals({
   }
 
   function resetForm() {
-    setSource("");
+    setChosen([]);
     setMonthly("");
     setRate("");
     setEditingId(null);
@@ -66,7 +66,7 @@ function Goals({
     setTargetAmount(String(goal.targetAmount));
     setSavedAmount(String(goal.savedAmount));
     setDeadline(goal.deadline ?? "");
-    setSource(goal.source ? goal.sourceKey : "");
+    setChosen(goal.sources.map((item) => item.key));
     setMonthly(goal.monthly ? String(goal.monthly) : "");
     setRate(goal.rate ? String(goal.rate) : "");
     setFormError("");
@@ -81,9 +81,9 @@ function Goals({
     const goalData = {
       name: name.trim(),
       targetAmount: Number(targetAmount),
-      savedAmount: chosenSource ? Math.max(chosenSource.value, 0) : Number(savedAmount || 0),
+      savedAmount: chosenSources.length > 0 ? sumSources(chosenSources) : Number(savedAmount || 0),
       deadline: deadline || null,
-      plan: { source, monthly: Number(monthly || 0), rate: Number(rate || 0) },
+      plan: { sources: chosenSources.map((item) => item.key), monthly: Number(monthly || 0), rate: Number(rate || 0) },
     };
     const error = editingId
       ? await onUpdateGoal({ id: editingId, ...goalData })
@@ -153,23 +153,38 @@ function Goals({
             <NumberInput id="goal-target" min={0.01} onChange={setTargetAmount} prefix="R$" required value={targetAmount} />
           </label>
 
-          <label className="form-field" htmlFor="goal-source">
-            Onde está o dinheiro
-            <select id="goal-source" onChange={(event) => setSource(event.target.value)} value={source}>
-              <option value="">Vou digitar o valor</option>
-              {["Contas", "Investimentos"].filter((group) => sources.some((item) => item.group === group)).map((group) => (
-                <optgroup key={group} label={group}>
-                  {sources.filter((item) => item.group === group).map((item) => {
-                    const isTaken = isSourceTaken(item.key, usedSources);
-                    return <option disabled={isTaken} key={item.key} value={item.key}>{item.label} · {formatMoney(item.value)}{isTaken && " (já em outra meta)"}</option>;
-                  })}
-                </optgroup>
-              ))}
-            </select>
-          </label>
+          {sources.length > 0 && (
+            <fieldset className="goal-sources">
+              <legend>Onde está o dinheiro</legend>
+              <p>Marque todos os lugares desta meta. Cada um só pode estar em uma meta.</p>
+              <div>
+                {["Contas", "Investimentos"].filter((group) => sources.some((item) => item.group === group)).map((group) => (
+                  <section aria-label={group} key={group}>
+                    <h3>{group}</h3>
+                    {sources.filter((item) => item.group === group).map((item) => {
+                      const isOn = chosen.includes(item.key);
+                      const owner = otherGoals.find((goal) => isSourceTaken(item.key, goal.sourceKeys));
+                      const isIncluded = !isOn && !owner && isSourceTaken(item.key, chosen);
+                      const note = owner ? `Já está em ${owner.name}` : isIncluded ? (item.key === "portfolio" ? "Desmarque os itens abaixo para usar" : "Já conta em Toda a carteira") : "";
+                      return (
+                        <label key={item.key}>
+                          <input
+                            checked={isOn} disabled={Boolean(owner) || isIncluded} type="checkbox"
+                            onChange={() => setChosen(isOn ? chosen.filter((key) => key !== item.key) : [...chosen, item.key])}
+                          />
+                          <span>{item.label}{note && <small>{note}</small>}</span>
+                          <b>{formatMoney(item.value)}</b>
+                        </label>
+                      );
+                    })}
+                  </section>
+                ))}
+              </div>
+            </fieldset>
+          )}
 
-          {chosenSource ? (
-            <p className="form-field goal-source-note">Já guardado<span><strong>{formatMoney(Math.max(chosenSource.value, 0))}</strong> e muda sozinho com o saldo.</span></p>
+          {chosenSources.length > 0 ? (
+            <p className="form-field goal-source-note">Já guardado<span><strong>{formatMoney(sumSources(chosenSources))}</strong> em {chosenSources.length} {chosenSources.length === 1 ? "lugar" : "lugares"}. Muda sozinho com o saldo.</span></p>
           ) : (
             <label className="form-field" htmlFor="goal-saved">
               Valor já guardado

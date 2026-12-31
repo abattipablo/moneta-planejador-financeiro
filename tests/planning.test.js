@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { findAlerts } from "../src/lib/alerts.js";
-import { getBudgetPlan, getGeneralBudgets, getHistoryMonths, getMonthBudgets, projectBudget, reviewBudgets, suggestBudgets } from "../src/lib/budgets.js";
+import { defaultInvesting, getBudgetPlan, getGeneralBudgets, getPlannedInvestment, getHistoryMonths, getMonthBudgets, projectBudget, reviewBudgets, suggestBudgets } from "../src/lib/budgets.js";
 import { getExportRange } from "../src/lib/exportData.js";
 import { filterByPeriod } from "../src/lib/finance.js";
 import { isSourceTaken, listGoalSources, projectGoal, resolveGoal } from "../src/lib/goalPlans.js";
@@ -58,11 +58,14 @@ test("revisa o limite só quando o padrão se repete", () => {
   assert.deepEqual(review([600, 200, 200, 200, 200, 200, 200]), []);
 });
 
-test("divide a renda entre limites, investimentos e sobra", () => {
-  const transactions = ["2026-10", "2026-11", "2026-12"].flatMap((month, index) => [
-    { ...spend(`${month}-05`, 5000, "Salário"), type: "income" }, { ...spend(`${month}-06`, 700 + index * 100, "Investimentos"), type: "investment" },
-  ]);
-  assert.deepEqual(getBudgetPlan({ transactions, limits: [{ limitAmount: 3705 }], currentMonth: "2027-01" }), { income: 5000, invested: 800, limits: 3705, left: 495 });
+test("divide a renda entre limites, investimento planejado e sobra", () => {
+  const transactions = ["2026-10", "2026-11", "2026-12"].map((month) => ({ ...spend(`${month}-05`, 5000, "Salário"), type: "income" }));
+  assert.deepEqual(getBudgetPlan({ transactions, limits: [{ limitAmount: 3705 }], currentMonth: "2027-01", invested: 972 }), { income: 5000, invested: 972, limits: 3705, left: 323 });
+});
+
+test("o investimento planejado sobe todo ano", () => {
+  assert.deepEqual([2025, 2026, 2027, 2028].map((year) => getPlannedInvestment(defaultInvesting, year)), [900, 900, 972, 1050]);
+  assert.equal(getPlannedInvestment({ amount: 1000.5, raise: 0, year: 2027 }, 2027), 1000.5);
 });
 
 test("limites se repetem no mês novo, mas não voltam depois de apagados", () => {
@@ -102,6 +105,10 @@ test("meta acompanha a conta ou o investimento ligado a ela", () => {
   const goal = { id: "g", targetAmount: 1000, savedAmount: 10, deadline: null };
   assert.equal(resolveGoal(goal, { source: "account:a" }, sources).savedAmount, 500);
   assert.equal(resolveGoal(goal, undefined, sources).savedAmount, 10);
+  const several = resolveGoal(goal, { sources: ["account:a", "fixed:f"] }, sources);
+  assert.deepEqual([several.savedAmount, several.sources.length, several.isSourceMissing], [2500, 2, false]);
+  const partial = resolveGoal(goal, { sources: ["fixed:f", "fixed:x"] }, sources);
+  assert.deepEqual([partial.savedAmount, partial.isSourceMissing], [2000, true]);
   const lost = resolveGoal(goal, { source: "fixed:x" }, sources);
   assert.deepEqual([lost.savedAmount, lost.isSourceMissing], [10, true]);
   assert.equal(isSourceTaken("portfolio", ["asset:i"]), true);

@@ -1,3 +1,4 @@
+import { getBondName } from "./bondName.js";
 import { getMonthlyDeposit, getMonthsToTarget, toMonthlyRate } from "./calculators.js";
 import { CARD_TYPE, getAccountBalance, getToday, roundMoney, shiftMonth } from "./finance.js";
 
@@ -10,7 +11,7 @@ export function listGoalSources({ accounts, transactions, portfolio, fixedIncome
     ...(portfolio.summary.count > 0
       ? [{ key: "portfolio", label: "Toda a carteira", group: "Investimentos", value: roundMoney(portfolio.summary.currentValue) }] : []),
     ...fixedIncome.map((item) => ({
-      key: `fixed:${item.id}`, label: item.name, group: "Investimentos",
+      key: `fixed:${item.id}`, label: getBondName(item), group: "Investimentos",
       value: roundMoney(Number.isFinite(item.currentAmount) ? item.currentAmount : item.amountInvested),
     })),
     ...portfolio.positions.filter((item) => item.totalQuantity > 0).map((item) => ({
@@ -21,18 +22,22 @@ export function listGoalSources({ accounts, transactions, portfolio, fixedIncome
 
 const isAccount = (key) => key.startsWith("account:");
 
+export const sumSources = (sources) => roundMoney(sources.reduce((total, item) => total + Math.max(item.value, 0), 0));
+
 /** O mesmo dinheiro não pode contar em duas metas. A carteira inteira já inclui cada investimento. */
 export function isSourceTaken(key, usedKeys) {
   return usedKeys.some((used) => used === key || (!isAccount(used) && !isAccount(key) && (used === "portfolio" || key === "portfolio")));
 }
 
-/** Junta a meta com o plano guardado no perfil e o valor atual de onde o dinheiro está. */
+/** Junta a meta com o plano guardado no perfil e o valor atual de cada lugar onde o dinheiro está. */
 export function resolveGoal(goal, plan, sources) {
-  const source = plan?.source ? sources.find((item) => item.key === plan.source) : null;
+  // Os planos antigos tinham um lugar só, em `source`.
+  const sourceKeys = plan?.sources ?? (plan?.source ? [plan.source] : []);
+  const found = sources.filter((item) => sourceKeys.includes(item.key));
   return {
-    ...goal, source, sourceKey: plan?.source ?? "", monthly: plan?.monthly ?? 0, rate: plan?.rate ?? 0,
-    isSourceMissing: Boolean(plan?.source && !source),
-    savedAmount: source ? Math.max(source.value, 0) : goal.savedAmount,
+    ...goal, sources: found, sourceKeys, monthly: plan?.monthly ?? 0, rate: plan?.rate ?? 0,
+    isSourceMissing: found.length < sourceKeys.length,
+    savedAmount: found.length > 0 ? sumSources(found) : goal.savedAmount,
   };
 }
 
