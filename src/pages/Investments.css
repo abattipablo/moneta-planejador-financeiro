@@ -222,14 +222,22 @@
 .line-picker b { font-variant-numeric: tabular-nums; }
 .line-picker [aria-pressed="true"] { border-color: var(--muted); background: var(--soft); color: var(--ink); }
 .line-picker [aria-pressed="false"] :is(i,b) { opacity: .35; }
-.class-panels,.analysis-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,520px),1fr)); align-items: start; gap: 16px; }
-.analysis-grid { align-items: stretch; }
+.class-panels { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
+.analysis-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,520px),1fr)); gap: 16px; }
 .class-panel .collapsible-content { padding-top: 16px; }
 @media(min-width:761px) {
-  .class-panel .donut-layout { grid-template-columns: minmax(0,170px) minmax(0,1fr); }
-  .class-panel .portfolio-ranking li { grid-template-columns: minmax(84px,1.3fr) 54px 92px minmax(40px,1fr); }
+  /* Todos os quadros com a mesma altura: sem as abas, o gráfico ocupa o lugar delas. */
+  .class-panel .donut-layout { grid-template-columns: minmax(0,2fr) minmax(0,3fr); min-height: 300px; }
+  .class-panel .donut-layout:first-child { min-height: 352px; }
+  .class-panel .donut { max-width: 250px; }
+  .class-panel .portfolio-ranking { width: 100%; max-width: 900px; max-height: 300px; }
+  .class-panel .portfolio-ranking li { grid-template-columns: minmax(90px,1.2fr) 64px 104px minmax(60px,1.4fr); gap: 14px; padding-block: 6px; }
 }
-.class-panel .portfolio-segmented { width: fit-content; max-width: 100%; margin-bottom: 14px; }
+@media(min-width:761px) and (max-width:1000px) {
+  .class-panel .donut-layout { grid-template-columns: minmax(0,180px) minmax(0,1fr); }
+  .class-panel .portfolio-ranking li { grid-template-columns: minmax(60px,1fr) 52px 88px minmax(24px,.6fr); gap: 8px; }
+}
+.class-panel .portfolio-segmented { width: fit-content; max-width: 100%; margin: 0 auto 14px; }
 .portfolio-ranking strong small { display: block; margin-top: 2px; overflow: hidden; color: var(--muted); font-size: 11px; font-weight: 400; text-overflow: ellipsis; }
 .portfolio-ranking strong { min-width: 0; overflow-wrap: anywhere; }
 .analysis-total { font-size: 18px; }
@@ -344,5 +352,5 @@
   .asset-group .operation-list li { padding-inline: 16px; }
   .portfolio-search { flex-basis: 100%; min-height: 42px; font-size: 16px; }
   .line-picker { justify-content: flex-start; }
+  .class-panel .portfolio-ranking { max-height: none; }
 }
-@media(min-width:2200px) { .class-panels { grid-template-columns: repeat(3,minmax(0,1fr)); } }
