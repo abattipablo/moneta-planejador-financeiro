@@ -232,16 +232,34 @@ const sharesPerUnit: Record<string, number> = { ALUP11: 3, BPAC11: 3, ENGI11: 5,
 
 type Balance = { date: string; equity: number; profit: number; quarterProfit: number };
 
+/** Lê os campos da página de um ativo no Fundamentus. O mesmo nome pode aparecer mais de uma vez. */
+async function readDetails(http: Http, ticker: string) {
+  const response = await http(`https://www.fundamentus.com.br/detalhes.php?papel=${ticker}`, {
+    headers: { "User-Agent": "Mozilla/5.0 Moneta/1.0" }, signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const page = new TextDecoder("latin1").decode(await response.arrayBuffer());
+  const cells = [...page.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((match) => match[1].replace(/<[^>]*>/g, "").trim().replace(/^\?/, ""));
+  return (label: string) => cells.flatMap((cell, index) => cell === label ? [cells[index + 1] ?? ""] : []);
+}
+
+/** Setor e segmento de ações, e segmento de FIIs. Quem o site não conhece volta sem nada; quem falhar fica de fora. */
+export async function getProfiles(http: Http, assets: Asset[]) {
+  const listed = assets.filter(({ type }) => type === "Ações" || type === "Fundos imobiliários");
+  const results = await Promise.allSettled(listed.map(async ({ ticker, type }) => {
+    const read = await readDetails(http, ticker);
+    const first = (label: string) => read(label)[0] || null;
+    return type === "Ações"
+      ? { ticker, sector: first("Setor"), segment: first("Subsetor") }
+      : { ticker, sector: null, segment: first("Segmento") };
+  }));
+  return results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+}
+
 /** Último balanço em reais no Fundamentus. Nulo quando o site não responde ou não traz os números. */
 async function getLatestBalance(http: Http, ticker: string): Promise<Balance | null> {
   try {
-    const response = await http(`https://www.fundamentus.com.br/detalhes.php?papel=${ticker}`, {
-      headers: { "User-Agent": "Mozilla/5.0 Moneta/1.0" }, signal: AbortSignal.timeout(12000),
-    });
-    if (!response.ok) return null;
-    const page = new TextDecoder("latin1").decode(await response.arrayBuffer());
-    const cells = [...page.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((match) => match[1].replace(/<[^>]*>/g, "").trim().replace(/^\?/, ""));
-    const read = (label: string) => cells.flatMap((cell, index) => cell === label ? [cells[index + 1] ?? ""] : []);
+    const read = await readDetails(http, ticker);
     const toNumber = (text = "") => /^-?[\d.]+(,\d+)?$/.test(text) ? Number(text.replaceAll(".", "").replace(",", ".")) : NaN;
     const date = (read("Últ balanço processado")[0] ?? "").split("/").reverse().join("-");
     const [profit, quarterProfit] = read("Lucro Líquido").map(toNumber);

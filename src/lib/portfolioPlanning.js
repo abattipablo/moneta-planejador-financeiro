@@ -1,3 +1,4 @@
+import { getBondName } from "./bondName.js";
 import { calculatePosition } from "./investmentPortfolio.js";
 
 function share(value, total) {
@@ -33,7 +34,7 @@ export function buildConcentration(groups, summary) {
       ]);
       const title = titles.get(key) ?? {
         key,
-        label: investment.name,
+        label: getBondName(investment),
         detail: [investment.issuer, group.label].filter(Boolean).join(" · "),
         value: 0,
         estimated: false,

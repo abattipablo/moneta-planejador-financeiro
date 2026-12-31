@@ -1,25 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { getTicks } from "../lib/portfolioCharts";
 import { formatCompact, formatMoney, formatPercent } from "../lib/portfolioFormat";
+import { useWidth } from "../lib/useWidth";
 
 const top = 12;
 const bottom = 28;
 const left = 48;
 
 // Ao lado de uma lista comprida, o gráfico cresce para não sobrar vazio embaixo.
-const getHeight = (width, isTall = false) => (isTall && width > 520 ? 430 : 260);
-
-/** Largura real do gráfico, para o texto não encolher no celular. */
-function useWidth() {
-  const ref = useRef(null);
-  const [width, setWidth] = useState(640);
-  useEffect(() => {
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.max(entry.contentRect.width, 220)));
-    observer.observe(ref.current);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width];
-}
+const getHeight = (width, isTall = false) => (isTall && width > 520 ? 430 : width > 1100 ? 340 : 260);
 
 function Legend({ series, isLine = false, average = null }) {
   return <ul className={isLine ? "chart-key is-line" : "chart-key"}>{series.map(({ key, label, color, note }) => (
@@ -128,7 +117,8 @@ export function ColumnChart({ caption, labels, series, isGrouped = false, isTall
   </div>;
 }
 
-export function LineChart({ caption, labels, series }) {
+/** `children` troca a legenda padrão, por exemplo por botões que ligam e desligam cada linha. */
+export function LineChart({ caption, labels, series, children }) {
   const [svgRef, width] = useWidth();
   const height = getHeight(width);
   const values = series.flatMap((item) => item.values).filter(Number.isFinite);
@@ -136,7 +126,7 @@ export function LineChart({ caption, labels, series }) {
   const getX = (index) => left + 14 + index / Math.max(labels.length - 1, 1) * (width - left - 36);
 
   return <div className="chart-block">
-    <Legend isLine series={series.map((item) => ({ ...item, note: formatPercent(item.values.findLast(Number.isFinite)) }))} />
+    {children ?? <Legend isLine series={series.map((item) => ({ ...item, note: formatPercent(item.values.findLast(Number.isFinite)) }))} />}
     <Chart caption={caption} format={formatPercent} formatTick={(tick) => `${Number((tick * 100).toFixed(1)).toLocaleString("pt-BR")}%`} getX={getX} height={height} labels={labels} series={series} svgRef={svgRef} ticks={ticks} width={width}>
       {({ active, y }) => <>
         {active !== null && <line className="chart-crosshair" x1={getX(active)} x2={getX(active)} y1={top} y2={height - bottom} />}

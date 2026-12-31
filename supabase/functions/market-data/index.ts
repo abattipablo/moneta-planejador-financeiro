@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { addUpcomingPayouts, getAssets, getFundamentals, getRates, getTreasury, readAssets, readBonds, readStart } from "./sources.ts";
+import { addUpcomingPayouts, getAssets, getFundamentals, getProfiles, getRates, getTreasury, readAssets, readBonds, readStart } from "./sources.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -118,6 +118,7 @@ Deno.serve(async (request) => {
       return jsonResponse(await getFundamentals(fetch, asset.ticker));
     }
 
+    if (body.action === "profiles") return jsonResponse({ profiles: await getProfiles(fetch, readAssets(body.assets)) });
     if (body.action === "treasury") return jsonResponse(await getTreasury(fetch, readBonds(body.bonds)));
     if (body.action === "rates") return jsonResponse(await getRates(fetch, readStart(body.startDate)));
 

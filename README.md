@@ -41,7 +41,8 @@ O projeto permite registrar receitas, despesas e investimentos, acompanhar o res
 - Registro de proventos anunciados e recebidos, separado das estimativas importadas.
 - Histórico de saldos e fluxos externos da carteira, com evolução baseada nas datas registradas.
 - Rentabilidade encadeada e comparação mensal com CDI, IPCA, Ibovespa e IFIX, quando há dados para o mesmo período.
-- Metas de patrimônio, aportes e renda passiva, alocação ideal, concentração e simulador de aportes sem gravar operações.
+- Várias metas de patrimônio e de média mensal de proventos (12 meses), com histórico das concluídas, alocação ideal e simulador de aportes sem gravar operações.
+- Carteira por setor e segmento e análise de diversificação, risco, proventos, rentabilidade e qualidade das ações.
 - Data no formato brasileiro (`dd/mm/aaaa`).
 - Tipos de lançamento: receita, despesa e investimento.
 - Login e dados separados por usuário com Supabase.
@@ -104,6 +105,8 @@ Para habilitar os registros de Proventos e Patrimônio, aplique a migração `su
 Em Patrimônio, informe saldos totais de fim do dia (incluindo o caixa) e registre apenas aportes e retiradas externas. A diferença após os fluxos usa o primeiro saldo como base e considera somente os fluxos registrados depois dessa data. Não é um percentual de rentabilidade.
 
 Em Rentabilidade, o retorno encadeado assume fluxos no fechamento: para cada intervalo, divide-se o saldo final menos o fluxo líquido daquele dia pelo saldo inicial. Os fatores são multiplicados. Se faltar saldo na data de algum fluxo ou nos limites do período, o retorno daquele período fica indisponível. Proventos mantidos no caixa já estão no saldo; não os registre como aporte.
+
+Setor e segmento vêm do Fundamentus pela ação `profiles` da Edge Function `market-data`; depois de atualizar o código, publique essa função de novo para eles aparecerem.
 
 O comparativo mensal consulta a Edge Function `benchmark-data` quando a aba Rentabilidade abre; publique-a no mesmo projeto Supabase do app. As metas da carteira (`user_metadata.portfolio_goals`) e os preços-alvo (`user_metadata.price_targets`) ficam no perfil do usuário no Supabase e aparecem em qualquer aparelho.
 

@@ -1,9 +1,8 @@
 import { useState } from "react";
 import { formatMoney, formatMonth } from "../lib/finance";
+import { useWidth } from "../lib/useWidth";
 
 const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
-const width = 640;
-const height = 210;
 const plot = { left: 54, right: 8, top: 10, bottom: 26 };
 const barWidth = 20;
 
@@ -21,6 +20,8 @@ function barPath(x, y, barHeight) {
 
 function MonthlyChart({ series }) {
   const [active, setActive] = useState(null);
+  const [svgRef, width] = useWidth();
+  const height = Math.round(Math.min(340, Math.max(190, width * 0.33)));
   const maximum = niceMaximum(Math.max(...series.flatMap((item) => [item.income, item.expense])));
   const plotHeight = height - plot.top - plot.bottom;
   const slot = (width - plot.left - plot.right) / series.length;
@@ -35,7 +36,7 @@ function MonthlyChart({ series }) {
       </div>
 
       <div className="chart-box" onPointerLeave={() => setActive(null)}>
-        <svg aria-label="Receitas e despesas por mês" className="monthly-chart" role="group" viewBox={`0 0 ${width} ${height}`}>
+        <svg aria-label="Receitas e despesas por mês" className="monthly-chart" ref={svgRef} role="group" viewBox={`0 0 ${width} ${height}`}>
           {[0, 0.5, 1].map((share) => (
             <g key={share}>
               <line x1={plot.left} x2={width - plot.right} y1={toY(maximum * share)} y2={toY(maximum * share)} />
