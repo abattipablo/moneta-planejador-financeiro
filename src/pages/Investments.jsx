@@ -7,8 +7,10 @@ import InvestmentImport from "../components/InvestmentImport";
 import NumberInput from "../components/NumberInput";
 import { AssetPerformance, MonthlyPerformance, PerformanceCards } from "../components/PerformanceSummary";
 import { AllocationPanel, ConsolidationPanel } from "../components/PortfolioAllocation";
+import PortfolioAnalysis from "../components/PortfolioAnalysis";
 import PortfolioAssets from "../components/PortfolioAssets";
 import PortfolioBenchmarks from "../components/PortfolioBenchmarks";
+import PortfolioClasses from "../components/PortfolioClasses";
 import PortfolioDividends from "../components/PortfolioDividends";
 import PortfolioGoals from "../components/PortfolioGoals";
 import { WealthHistory } from "../components/PortfolioHistory";
@@ -24,9 +26,11 @@ import { buildPortfolio, getAvailableQuantity, getVariableClass } from "../lib/i
 import { filterByClass } from "../lib/portfolioCharts";
 import { formatMoney, formatPrice, formatQuantity } from "../lib/portfolioFormat";
 import { summarizePayments } from "../lib/portfolioHistory";
+import { buildAverageHistory, getMilestones } from "../lib/portfolioMilestones";
 import { buildPerformance } from "../lib/portfolioPerformance";
 import { buildPortfolioReturns } from "../lib/portfolioReturns";
 import { useBenchmarks } from "../lib/useBenchmarks";
+import { useAssetProfiles } from "../lib/useTickerData";
 import { usePortfolioHistory } from "../lib/usePortfolioHistory";
 
 const investmentTypes = ["Ações", "Fundos imobiliários", "ETFs", "Criptomoedas", "Outros"];
@@ -86,7 +90,7 @@ function Investments({ fixedIncomeInvestments, investmentOperations, investmentQ
   const [importSource, setImportSource] = useState(null);
   const [area, setArea] = useState("overview");
   const [classFilter, setClassFilter] = useState("all");
-  const [historyAssetId, setHistoryAssetId] = useState("");
+  const [operationQuery, setOperationQuery] = useState("");
   const [entryType, setEntryType] = useState("Ações");
   const [operationType, setOperationType] = useState("buy");
   const [ticker, setTicker] = useState("");
@@ -128,8 +132,11 @@ function Investments({ fixedIncomeInvestments, investmentOperations, investmentQ
     const scope = filterByClass({ classKey: selectedClass, groups, positions, fixedIncomeInvestments, payments: dividends });
     return buildPerformance({ ...scope, assets: market.assets, today });
   }, [selectedClass, performance, groups, positions, fixedIncomeInvestments, dividends, market.assets, today]);
-  // Os índices só são consultados quando a aba Rentabilidade abre.
-  const benchmarkData = useBenchmarks(area === "returns" ? performance.rows : noRows);
+  const averageHistory = useMemo(() => buildAverageHistory(dividends, today), [dividends, today]);
+  const incomeGoals = getMilestones(goals, "income");
+  // Índices, setor e segmento só são consultados quando abre uma aba que usa cada um.
+  const profileData = useAssetProfiles(positions, area === "wealth" || area === "analysis");
+  const benchmarkData = useBenchmarks(area === "returns" || area === "analysis" ? performance.rows : noRows);
   const lastQuoteUpdate = Object.values(investmentQuotes)
     .map((quote) => quote.updatedAt)
     .filter(Boolean)
@@ -300,11 +307,11 @@ function Investments({ fixedIncomeInvestments, investmentOperations, investmentQ
 
   function openArea(key) {
     setArea(key);
-    if (key === "operations") setHistoryAssetId("");
+    if (key === "operations") setOperationQuery("");
   }
 
   function viewHistory(position) {
-    setHistoryAssetId(position.id);
+    setOperationQuery(position.ticker);
     setArea("operations");
     window.scrollTo(0, 0);
   }
@@ -420,7 +427,7 @@ function Investments({ fixedIncomeInvestments, investmentOperations, investmentQ
             </>}
           </>}
           {area === "dividends" && <PortfolioDividends
-            assetLabels={assetLabels} fixedIncomeInvestments={fixedIncomeInvestments} groups={groups} history={history} incomeGoal={goals.income}
+            assetLabels={assetLabels} fixedIncomeInvestments={fixedIncomeInvestments} groups={groups} history={history} incomeGoal={incomeGoals.find((target) => target > income.trailingAverage) ?? incomeGoals.at(-1)}
             marketAssets={market.assets} payments={dividends} positions={positions} today={today}
           />}
           {area === "returns" && <>
@@ -452,18 +459,24 @@ function Investments({ fixedIncomeInvestments, investmentOperations, investmentQ
           {area === "wealth" && <>
             <WealthChart classKey={selectedClass} groups={groups} months={classPerformance.months} onClassChange={setClassFilter} />
             <ConsolidationPanel groups={groups} summary={summary} targets={goals.targets} />
+            <PortfolioClasses groups={groups} profileData={profileData} />
             <CollapsibleSection description="Opcional. O gráfico acima já é calculado pelas suas compras." title="Saldos e aportes registrados à mão">
               <WealthHistory history={history} today={today} />
             </CollapsibleSection>
           </>}
           {area === "planning" && <PortfolioGoals
-            goals={goals} historyAvailable={!history.loading && !history.error} key={portfolioGoals.version} monthlyIncome={income.monthTotal}
+            goals={goals} historyAvailable={!history.loading && !history.error} key={portfolioGoals.version} averageHistory={averageHistory} averageIncome={income.trailingAverage}
+            today={today} wealthHistory={performance.months}
             monthlyDeposits={history.data.flows.reduce((total, flow) => flow.type === "deposit" && flow.date <= today && flow.date.slice(0, 7) === today.slice(0, 7) ? total + flow.amount : total, 0)}
             onSave={portfolioGoals.save} summary={summary}
           />}
+          {area === "analysis" && <PortfolioAnalysis
+            assets={market.assets} benchmarkData={benchmarkData} fixedIncomeInvestments={fixedIncomeInvestments} goals={goals} groups={groups} income={income} payments={dividends}
+            performance={performance} positions={positions} priceTargets={priceTargets} profileData={profileData} summary={summary} today={today}
+          />}
           {area === "analysis" && <PortfolioPlanning groups={groups} positions={positions} summary={summary} targets={goals.targets} />}
           {area === "operations" && <PortfolioOperations
-            assetId={positionById.has(historyAssetId) ? historyAssetId : ""} groups={groups} isInClass={isInClass} onAssetChange={setHistoryAssetId}
+            groups={groups} onDeleteFixedIncome={onDeleteFixedIncome} onQueryChange={setOperationQuery} onSaveFixedIncome={onSaveFixedIncome} query={operationQuery} summary={summary}
             onDelete={(operation) => { setOperationToDelete(operation); setDeleteError(""); }} onEdit={startEditing} onOpenArea={openArea}
             operations={investmentOperations} positionById={positionById}
           />}

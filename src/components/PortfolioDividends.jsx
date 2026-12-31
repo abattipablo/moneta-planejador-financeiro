@@ -91,9 +91,9 @@ export default function PortfolioDividends({ history, payments, positions, group
       <section aria-label="Resumo de proventos" className="panel portfolio-stats">
         <dl>{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{formatMoney(value)}</dd></div>)}</dl>
         {incomeGoal > 0 && !isFiltered && <div className="portfolio-goal-line">
-          <span>Meta do mês<b>{formatPercent(totals.monthTotal / incomeGoal)}</b></span>
-          <progress aria-label="Progresso da meta mensal de proventos" max={incomeGoal} value={Math.min(totals.monthTotal, incomeGoal)} />
-          <small>{formatMoney(totals.monthTotal)} de {formatMoney(incomeGoal)}</small>
+          <span>Meta da média mensal<b>{formatPercent(totals.trailingAverage / incomeGoal)}</b></span>
+          <progress aria-label="Progresso da meta de proventos" max={incomeGoal} value={Math.min(totals.trailingAverage, incomeGoal)} />
+          <small>{formatMoney(totals.trailingAverage)} de {formatMoney(incomeGoal)}</small>
         </div>}
       </section>
       <section className="panel">

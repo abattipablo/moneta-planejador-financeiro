@@ -1,7 +1,5 @@
 import { useMemo, useState } from "react";
-import { classNames } from "../lib/portfolioColors";
-import { buildConcentration, simulateContribution } from "../lib/portfolioPlanning";
-import { PortfolioIcon } from "./PortfolioParts";
+import { simulateContribution } from "../lib/portfolioPlanning";
 
 const currency = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const percentage = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 });
@@ -10,25 +8,6 @@ const points = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2, signDi
 
 function formatShare(value) {
   return value === null ? "—" : percentage.format(value);
-}
-
-/** Fatos sobre a divisão da carteira, sem dizer o que comprar ou vender. */
-function getFacts({ assets, classes }, summary, targets) {
-  const [biggestClass] = classes;
-  const top = assets.slice(0, 3);
-  const facts = [
-    [`${formatShare(biggestClass.share)} da carteira está em ${biggestClass.label}`, classes.length === 1 ? "É o único tipo de ativo da carteira." : `O restante está dividido em ${classes.length - 1} ${classes.length === 2 ? "outro tipo" : "outros tipos"} de ativo.`],
-    [`${assets[0].label} é o maior ativo, com ${formatShare(assets[0].share)}`, `Vale ${currency.format(assets[0].value)}${assets[0].estimated ? ", calculado pelo custo" : ""}.`],
-  ];
-  if (top.length === 3 && assets.length > 3) facts.push([`Os 3 maiores ativos somam ${formatShare(top.reduce((total, item) => total + item.share, 0))}`, `${top.map((item) => item.label).join(", ")}. A carteira tem ${assets.length} ativos.`]);
-  const distances = Object.entries(targets).map(([key, target]) => ({ label: classNames[key], difference: (classes.find((item) => item.key === key)?.share ?? 0) * 100 - target }))
-    .sort((first, second) => Math.abs(second.difference) - Math.abs(first.difference));
-  if (distances.length > 0 && Math.abs(distances[0].difference) >= 0.01) {
-    const [{ label, difference }] = distances;
-    facts.push([`Tipo mais distante da sua meta: ${label}`, `Está ${points.format(Math.abs(difference)).replace("+", "")} p.p. ${difference > 0 ? "acima" : "abaixo"} do ideal que você definiu em Metas.`]);
-  }
-  if (summary.hasMissingValues) facts.push(["Alguns valores são estimados", "Ativos sem preço atual ou saldo informado entram pelo custo."]);
-  return facts;
 }
 
 function SimulationResults({ result, position }) {
@@ -64,7 +43,6 @@ function SimulationResults({ result, position }) {
 
 export default function PortfolioPlanning({ positions, groups, summary, targets = {} }) {
   const openPositions = useMemo(() => positions.filter((position) => position.totalQuantity > 0), [positions]);
-  const concentration = useMemo(() => buildConcentration(groups, summary), [groups, summary]);
   const [assetId, setAssetId] = useState("");
   const [quantity, setQuantity] = useState("");
   const [unitPrice, setUnitPrice] = useState("");
@@ -86,14 +64,6 @@ export default function PortfolioPlanning({ positions, groups, summary, targets 
   }
 
   return (
-    <>
-      <section className="panel" aria-labelledby="portfolio-concentration-title">
-        <div className="portfolio-panel-head"><h2 id="portfolio-concentration-title">Diversificação do patrimônio</h2></div>
-        {concentration.assets.length > 0 && summary.currentValue > 0 ? <ul className="portfolio-facts">{getFacts(concentration, summary, targets).map(([title, text]) => (
-          <li key={title}><PortfolioIcon name="analysis" /><div><strong>{title}</strong><span>{text}</span></div></li>
-        ))}</ul> : <p className="empty-message">Nenhuma posição aberta para analisar.</p>}
-      </section>
-
       <section className="panel" aria-labelledby="portfolio-simulation-title">
         <h2 id="portfolio-simulation-title">Simulador de aportes</h2>
         <p>Simule uma compra em um ativo da carteira sem registrar a operação. A distribuição simulada usa a última cotação disponível.</p>
@@ -124,6 +94,5 @@ export default function PortfolioPlanning({ positions, groups, summary, targets 
           </>
         ) : <p className="empty-message">Cadastre uma posição de renda variável para simular uma compra.</p>}
       </section>
-    </>
   );
 }
