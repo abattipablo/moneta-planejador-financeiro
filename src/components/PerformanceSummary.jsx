@@ -1,26 +1,41 @@
-const percent = new Intl.NumberFormat("pt-BR", { style: "percent", maximumFractionDigits: 2 });
-const format = (value) => value == null ? "—" : percent.format(value);
-const tone = (value) => value == null ? "" : value < 0 ? "expense-text" : "income-text";
+import { formatMoney, formatPercent, formatPrice, formatMonth, getTone } from "../lib/portfolioFormat";
+import { getAssetResult } from "../lib/portfolioPerformance";
+import { Change } from "./PortfolioParts";
 
 /** Rentabilidade calculada a partir das compras, sem depender de saldos digitados. */
-export default function PerformanceSummary({ performance }) {
-  if (performance.months.length === 0) return <section className="panel"><h2>Rentabilidade da carteira</h2><p>Registre uma compra para começar o cálculo.</p></section>;
+export function PerformanceCards({ performance }) {
   const month = performance.months.at(-1);
-  const metrics = [["Neste mês", month.monthly], ["Neste ano", performance.year], ["Últimos 12 meses", performance.trailing], ["Desde o início", performance.total]];
-  return <>
-    <section className="investment-totals investment-highlights" aria-label="Rentabilidade da carteira">
-      {metrics.map(([label, value]) => <article key={label}><span>{label}</span><strong className={tone(value)}>{format(value)}</strong>{label === "Últimos 12 meses" && value == null && <small>A carteira tem menos de 12 meses.</small>}</article>)}
-    </section>
-    <section className="panel portfolio-history-panel">
-      <h2>Rentabilidade mês a mês</h2>
-      <p>Conta valorização, vendas e proventos. Dinheiro novo não entra como ganho.</p>
-      <div className="portfolio-table-scroll"><table className="portfolio-return-table">
-        <thead><tr><th scope="col">Mês</th><th scope="col">No mês</th><th scope="col">No ano</th><th scope="col">Desde o início</th></tr></thead>
-        <tbody>{performance.rows.map((row) => <tr key={row.end}><th scope="row">{row.end.slice(0, 7).split("-").reverse().join("/")}</th>{[row.monthly, row.year, row.cumulative].map((value, index) => <td className={tone(value)} key={index}>{format(value)}</td>)}</tr>)}</tbody>
-      </table></div>
-      {performance.rows.length === 0 && <p>O primeiro mês fechado aparece aqui na virada do mês.</p>}
-      <p>Na renda fixa só se conhece o valor de hoje, então o rendimento é dividido por igual desde a aplicação.</p>
-      {performance.unpriced.length > 0 && <p>Sem histórico de preço: {performance.unpriced.join(", ")}. Nesses, vale o preço da compra até o mês atual.</p>}
-    </section>
-  </>;
+  const metrics = [["Total", performance.total, "Desde o início"], ["Últimos 12 meses", performance.trailing, performance.trailing === null ? "Menos de 12 meses de carteira" : null], ["Neste ano", performance.year], ["Neste mês", month?.monthly ?? null]];
+  return <section aria-label="Rentabilidade da carteira" className="panel portfolio-stats">
+    <dl>{metrics.map(([label, value, note]) => <div key={label}><dt>{label}{note && <small>{note}</small>}</dt><dd><Change value={value} /></dd></div>)}</dl>
+  </section>;
+}
+
+export function AssetPerformance({ positions, dividends, today }) {
+  const rows = positions.filter((position) => position.totalQuantity > 0)
+    .map((position) => ({ ...position, result: getAssetResult(position, dividends, today) }))
+    .sort((first, second) => (second.result.profitability ?? -Infinity) - (first.result.profitability ?? -Infinity));
+  if (rows.length === 0) return null;
+  return <section className="panel">
+    <div className="portfolio-panel-head"><h2>Rentabilidade por ativo</h2></div>
+    <div className="portfolio-table-scroll"><table className="portfolio-return-table">
+      <thead><tr><th scope="col">Ativo</th><th scope="col">Preço médio</th><th scope="col">Preço atual</th><th scope="col">Proventos</th><th scope="col">Rentabilidade</th><th scope="col">Resultado</th></tr></thead>
+      <tbody>{rows.map(({ id, ticker, averagePrice, currentPrice, result }) => <tr key={id}>
+        <th scope="row">{ticker}</th><td>{formatPrice(averagePrice)}</td><td>{currentPrice === null ? "Sem preço" : formatPrice(currentPrice)}</td><td>{formatMoney(result.dividends)}</td>
+        <td><Change value={result.profitability} /></td><td className={getTone(result.profit)}><strong>{result.profit === null ? "—" : formatMoney(result.profit)}</strong></td>
+      </tr>)}</tbody>
+    </table></div>
+    <p className="portfolio-note">Conta valorização, vendas e proventos sobre tudo o que foi comprado. Renda fixa fica de fora porque só se conhece o valor de hoje.</p>
+  </section>;
+}
+
+export function MonthlyPerformance({ performance }) {
+  return <section className="panel">
+    <div className="portfolio-panel-head"><h2>Rentabilidade mês a mês</h2></div>
+    {performance.rows.length === 0 ? <p className="empty-message">O primeiro mês fechado aparece aqui na virada do mês.</p> : <div className="portfolio-table-scroll is-tall"><table className="portfolio-return-table">
+      <thead><tr><th scope="col">Mês</th><th scope="col">No mês</th><th scope="col">No ano</th><th scope="col">Desde o início</th></tr></thead>
+      <tbody>{performance.rows.map((row) => <tr key={row.end}><th scope="row">{formatMonth(row.end.slice(0, 7))}</th>{[row.monthly, row.year, row.cumulative].map((value, index) => <td className={getTone(value)} key={index}>{formatPercent(value)}</td>)}</tr>)}</tbody>
+    </table></div>}
+    <p className="portfolio-note">Dinheiro novo não entra como ganho. Na renda fixa, o rendimento é dividido por igual desde a aplicação.{performance.unpriced.length > 0 && ` Sem histórico de preço: ${performance.unpriced.join(", ")}. Nesses, vale o preço da compra até o mês atual.`}</p>
+  </section>;
 }
