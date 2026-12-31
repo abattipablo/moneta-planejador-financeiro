@@ -4,7 +4,7 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import NumberInput from "../components/NumberInput";
 import TransactionItem from "../components/TransactionItem";
 import { downloadCsv } from "../lib/downloadCsv";
-import { buildCsv, formatDate, formatMoney, formatMonth, getToday, merchantKey, normalizeText, sumType } from "../lib/finance";
+import { filterByPeriod, sumOwnExpense, buildCsv, formatDate, formatMoney, formatMonth, getToday, merchantKey, normalizeText, sumType } from "../lib/finance";
 
 const pageSize = 100;
 
@@ -56,6 +56,7 @@ function Transactions({
   onAddTransaction,
   onCategorize,
   onDeleteTransaction,
+  onKeepMine,
   onToggleIgnored,
   onUpdateTransaction,
   onViewAccounts,
@@ -89,8 +90,10 @@ function Transactions({
   const months = [...new Set(transactions.map((item) => item.date?.slice(0, 7)).filter(Boolean))].sort().reverse();
   const usedCategories = [...new Set(transactions.map((item) => item.category))].sort((first, second) => first.localeCompare(second, "pt-BR"));
   const search = normalizeText(filters.search);
-  const filtered = transactions.filter((item) => (
-    (!filters.month || item.date?.startsWith(filters.month)) &&
+  const isDayRange = filters.month.startsWith("days:");
+  const inPeriod = isDayRange ? filterByPeriod(transactions, filters.month) : transactions;
+  const filtered = inPeriod.filter((item) => (
+    (!filters.month || isDayRange || item.date?.startsWith(filters.month)) &&
     (!filters.type || item.type === filters.type) &&
     (!filters.category || item.category === filters.category) &&
     (!filters.accountId || item.accountId === filters.accountId) &&
@@ -114,7 +117,11 @@ function Transactions({
   }
 
   function handleExport() {
-    downloadCsv(buildCsv(filtered, accounts), `moneta-${filters.month || getToday()}.csv`);
+    downloadCsv(buildCsv(filtered, accounts), `moneta-${filters.month.replace(":", "-").replace("days", "dias") || getToday()}.csv`);
+  }
+
+  async function handleKeepMine(transaction) {
+    setListError(await onKeepMine(transaction.id) ?? "");
   }
 
   async function handleIgnore(transaction) {
@@ -122,7 +129,8 @@ function Transactions({
   }
 
   const incomeTotal = sumType(filtered, "income");
-  const expenseTotal = sumType(filtered, "expense");
+  // Com filtro de tipo ou categoria, o que foi devolvido sem compra identificada não tem de onde sair.
+  const expenseTotal = filters.type || filters.category ? sumType(filtered, "expense") : sumOwnExpense(filtered);
 
   const similarCount = editing
     ? transactions.filter((item) => (
@@ -414,9 +422,10 @@ function Transactions({
               />
             </label>
             <label className="form-field">
-              Mês
+              Período
               <select onChange={(event) => changeFilter("month", event.target.value)} value={filters.month}>
                 <option value="">Todos</option>
+                {[30, 60, 90].map((days) => <option key={days} value={`days:${days}`}>Últimos {days} dias</option>)}
                 {months.map((month) => <option key={month} value={month}>{formatMonth(month)}</option>)}
               </select>
             </label>
@@ -486,6 +495,9 @@ function Transactions({
                     showDate={false}
                     transaction={transaction}
                   >
+                    {transaction.paidBackBy && transaction.paidBackBy !== "devolução" && (
+                      <button className="text-button" onClick={() => handleKeepMine(transaction)} type="button">Era minha</button>
+                    )}
                     {!transaction.isPending && transaction.classification === "ordinary" && (
                       <button className="edit-button" onClick={() => handleEditClick(transaction)} type="button">Editar</button>
                     )}

@@ -1,4 +1,4 @@
-import { menuItems } from "../lib/menuItems.js";
+import { findMenuItem, getPages, menuItems } from "../lib/menuItems.js";
 
 function Sidebar({
   activePage,
@@ -12,6 +12,8 @@ function Sidebar({
 }) {
   const userName = user.email?.split("@")[0] ?? "Usuário";
   const initials = userName.slice(0, 2).toUpperCase();
+
+  const activeItem = findMenuItem(activePage);
 
   return (
     <aside className="sidebar">
@@ -37,11 +39,11 @@ function Sidebar({
         {/* Cria um botão para cada página disponível no menu. */}
         {menuItems.map((item) => (
           <button
-            aria-current={activePage === item.label ? "page" : undefined}
+            aria-current={activeItem === item ? "page" : undefined}
             aria-label={item.label}
-            className={activePage === item.label ? "nav-item active" : "nav-item"}
+            className={activeItem === item ? "nav-item active" : "nav-item"}
             key={item.label}
-            onClick={() => onNavigate(item.label)}
+            onClick={() => onNavigate(getPages(item)[0])}
             title={sidebarSize === "compact" ? item.label : undefined}
             type="button"
           >

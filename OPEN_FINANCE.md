@@ -26,7 +26,7 @@ Nenhuma senha ou token fica no navegador. A função só responde ao e-mail do d
 
 ## Como os lançamentos entram
 
-- São lidos os últimos 90 dias. Depois de conectado, o app atualiza sozinho ao abrir, se a última consulta tem mais de 6 horas.
+- São lidos os últimos 90 dias. Depois de conectado, o app atualiza sozinho ao abrir, se a última consulta tem mais de 6 horas (1 hora, se abrir direto na página Hoje).
 - Uma movimentação nunca entra duas vezes. Se você já tinha digitado o mesmo valor, no mesmo dia e na mesma conta, o app reconhece e mantém o seu texto.
 - O saldo inicial da conta é ajustado para o saldo fechar com o do banco.
 - Transferências entre contas próprias, resgates e pagamentos de fatura mexem no saldo, mas não contam como receita ou gasto.

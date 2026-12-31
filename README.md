@@ -15,8 +15,10 @@ O projeto permite registrar receitas, despesas e investimentos, acompanhar o res
 ## Funcionalidades atuais
 
 - Gastos do banco e dos cartões importados pelo Open Finance ([como ativar](OPEN_FINANCE.md)).
+- Página Hoje, ao lado da Visão Geral, com os gastos do dia, o que resta dos orçamentos, variação da carteira, proventos e notícias dos seus ativos.
+- Resumos no celular pela manhã, à noite e no domingo.
 - Visão Geral com patrimônio, comparação com o mês anterior e próximos vencimentos.
-- Previsão de quanto deve sobrar no fim do mês, com faturas, recorrências, receitas e proventos.
+- Previsão de quanto deve sobrar no fim do mês, com recorrências, receitas, proventos e as faturas já abertas, mesmo as que vencem no mês seguinte.
 - Avisos no celular de preço-alvo, proventos, faturas e orçamentos, mesmo com o app fechado.
 - Lançamentos com busca, filtros por mês, tipo, categoria e conta, e exportação em CSV.
 - Exportação em CSV de receitas, despesas, compras, vendas, renda fixa e proventos, com filtros por período, tipo, conta, categoria e ativo.
@@ -25,8 +27,9 @@ O projeto permite registrar receitas, despesas e investimentos, acompanhar o res
 - Gráfico mensal de receitas e despesas e despesas por categoria.
 - Cadastro, edição e exclusão de lançamentos.
 - Cadastro de contas e vínculo dos lançamentos com uma conta.
-- Orçamentos mensais por categoria, com alerta a partir de 80% e cópia do mês anterior.
-- Metas financeiras com valor guardado, prazo, progresso e quanto guardar por mês.
+- Orçamentos por categoria que se repetem todo mês, com limites sugeridos pelos seus gastos, previsão de fechamento e alerta a partir de 80%.
+- Metas ligadas a uma conta ou investimento, com simulação de quando você chega lá.
+- Plano de aposentadoria com a renda por mês em dinheiro de hoje, já descontada a inflação.
 - Ferramentas: fluxo de caixa descontado de ações, preço justo de FII (modelo de Gordon), preço teto, juros compostos, metas mensais, renda passiva, CDB ou LCI, conversão de taxas, reserva de emergência, à vista ou parcelado e financiamento.
 - Carteira de investimentos calculada a partir do histórico de compras e vendas.
 - Cadastro e gestão de Tesouro Direto e outros títulos de renda fixa, com valor atual informado manualmente.
@@ -73,7 +76,28 @@ O app consulta o mercado ao abrir, no máximo a cada seis horas. Fontes: Yahoo F
 2. Publique a função: `npx supabase functions deploy notify --use-api --no-verify-jwt --project-ref SEU_PROJETO`. Ela mesma confere o login ou o segredo do agendador.
 3. No app, abra **Avisos** e ligue em cada aparelho. No iPhone, o app precisa estar na tela de início.
 
-As chaves de envio e o segredo do agendador são criados no próprio banco de dados e nenhum usuário consegue lê-los. A função roda de hora em hora, das 8h às 20h, e também traz os gastos do banco quando a última atualização tem mais de 12 horas.
+As chaves de envio e o segredo do agendador são criados no próprio banco de dados e nenhum usuário consegue lê-los. A função roda de hora em hora, das 8h às 20h, e também traz os gastos do banco quando a última atualização tem mais de 12 horas (ou antes dos resumos da noite e de domingo).
+
+### Página Hoje e resumos
+
+Precisa dos avisos acima já instalados.
+
+1. Execute `supabase/migrations/20261231120000_create_digests.sql` no SQL Editor (cópia das notícias, leitura da renda fixa e agendador até as 22h07). Pode ser executado mais de uma vez.
+2. Publique a função de novo: `npx supabase functions deploy notify --use-api --no-verify-jwt --project-ref SEU_PROJETO`.
+3. Publique o app, depois de juntar a `main` mais nova na branch (`git fetch origin` e `git merge origin/main`). A página abre em `/?pagina=Hoje` e aparece ao segurar o ícone do Moneta no Android.
+
+| Resumo | Horário de Brasília | Tenta de novo até | Busca no banco antes |
+| --- | --- | --- | --- |
+| Manhã | todo dia, 8h07 | 11h07 | não |
+| Noite | todo dia, 20h07 | 22h07 | sim, se a última busca tem mais de 30 minutos |
+| Domingo | 9h07 | 12h07 | sim, se tem mais de 3 horas |
+
+- Cada resumo é reservado em `notification_log` antes do envio, então sai no máximo uma vez. Se não chegar em nenhum aparelho, a reserva é desfeita. Todos vêm ligados e são desligados em **Avisos**.
+- Se a API do Render não responder, o resumo sai mesmo assim e diz de quando são os dados. Compras feitas depois do envio, ou que o banco ainda não informou, ficam de fora.
+- O domingo compara os sete dias completos até sábado com os sete anteriores.
+- As notícias vêm da busca em RSS do Google Notícias, feita na função `notify`. Só entra manchete que cita o código do ativo (ou o nome da criptomoeda), dos últimos três dias. A cópia em `news_cache` vale por duas horas, porque o Google recusa consultas seguidas (HTTP 429); na falha, valem as já guardadas.
+- Os gastos seguem as regras do resto do app (`prepareTransactions`, em `src/lib/ownership.js`): o que é de outra pessoa não entra, e o que ela devolveu sem compra identificada é descontado.
+- As contas do resumo ficam em `src/lib/daySummary.js` e os textos e horários em `src/lib/digests.js`, sem depender de tela, para reaproveitar em um widget.
 
 Para habilitar os registros de Proventos e Patrimônio, aplique a migração `supabase/migrations/20261113024112_create_portfolio_history.sql` ao projeto Supabase do app. As tabelas do histórico são separadas das estimativas importadas e usam políticas de acesso por usuário.
 

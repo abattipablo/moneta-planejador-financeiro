@@ -1,3 +1,5 @@
+import { getMonthBudgets } from "./budgets.js";
+import { digestKinds } from "./digests.js";
 import { addDays, CARD_TYPE, expensesByCategory, formatDate, formatMoney, getCardBill } from "./finance.js";
 
 export const alertKinds = [
@@ -8,7 +10,7 @@ export const alertKinds = [
 ];
 
 /** Tudo vem ligado. Só o que a pessoa desligou fica como falso. */
-export const readAlertSettings = (saved) => Object.fromEntries(alertKinds.map(({ key }) => [key, saved?.[key] !== false]));
+export const readAlertSettings = (saved) => Object.fromEntries([...alertKinds, ...digestKinds].map(({ key }) => [key, saved?.[key] !== false]));
 
 const shortDate = (date) => formatDate(date, { day: "2-digit", month: "2-digit" });
 const targetKey = (ticker, price) => `target:${ticker}:${price}`;
@@ -18,7 +20,7 @@ const targetKey = (ticker, price) => `target:${ticker}:${price}`;
  * `rearmed` são os alvos que voltaram a ficar longe e podem avisar de novo no futuro.
  * @param {Record<string, any>} data
  */
-export function findAlerts({ today, targets = {}, prices = {}, dividends = [], accounts = [], budgets = [], transactions = [] }) {
+export function findAlerts({ today, targets = {}, prices = {}, dividends = [], accounts = [], budgets = [], budgetMonth = null, transactions = [] }) {
   const alerts = [];
   const rearmed = [];
   for (const [ticker, target] of Object.entries(targets)) {
@@ -63,9 +65,9 @@ export function findAlerts({ today, targets = {}, prices = {}, dividends = [], a
   const month = today.slice(0, 7);
   const spent = new Map(expensesByCategory(transactions.filter((item) => item.date?.startsWith(month) && item.date <= today))
     .map((item) => [item.category, item.total]));
-  for (const budget of budgets) {
+  for (const budget of getMonthBudgets(budgets, month, budgetMonth)) {
     const share = (spent.get(budget.category) ?? 0) / budget.limitAmount;
-    if (!budget.month?.startsWith(month) || !(share >= 0.8)) continue;
+    if (!(share >= 0.8)) continue;
     alerts.push({
       kind: "budgets", key: `budget:${month}:${budget.category}:${share >= 1 ? 100 : 80}`, page: "Orçamentos",
       title: share > 1 ? `Orçamento de ${budget.category} estourou` : `${budget.category}: ${Math.floor(share * 100)}% do orçamento`,

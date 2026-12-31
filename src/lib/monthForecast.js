@@ -1,16 +1,11 @@
 import {
-  addDays, CARD_TYPE, countsInBudget, findRecurring, getAccountBalance, getCardBill, merchantKey, roundMoney, shiftMonth, signedValue,
+  addDays, CARD_TYPE, countsInBudget, findRecurring, getOwnValue, getAccountBalance, getCardBill, merchantKey, roundMoney, shiftMonth, signedValue,
 } from "./finance.js";
+import { median } from "./budgets.js";
 
 // Fim de semana e feriado atrasam cobranças e salários: até aqui, o item ainda é esperado.
 const lateDays = 5;
 const ignoredIncome = ["Proventos", "Reembolsos", "Investimentos"];
-
-function median(values) {
-  const sorted = [...values].sort((first, second) => first - second);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length === 0 ? 0 : sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
-}
 
 const getMonthEnd = (month) => addDays(`${shiftMonth(month, 1)}-01`, -1);
 
@@ -41,7 +36,17 @@ export function findRecurringIncome(transactions, today) {
   });
 }
 
-/** Quanto deve sobrar nas contas no último dia do mês. */
+/** Fatura a pagar e, quando ela já fechou, também a seguinte, que está recebendo compras. */
+function listBills(account, today) {
+  const bill = getCardBill(account, today);
+  if (!bill) return [];
+  const { due, estimatedOpen } = account.bankInfo;
+  const hasNext = !bill.estimated && estimatedOpen > 0 && due > bill.due;
+  return [bill, ...(hasNext ? [{ due, amount: estimatedOpen / 100 }] : [])]
+    .map((item, index) => ({ key: `${account.id}-${index}`, name: account.name, date: item.due, amount: item.amount }));
+}
+
+/** Quanto deve sobrar no último dia do mês, já separando o dinheiro das faturas que vencem depois. */
 export function forecastMonth({ accounts, transactions, dividends, today }) {
   const month = today.slice(0, 7);
   const end = getMonthEnd(month);
@@ -58,17 +63,16 @@ export function forecastMonth({ accounts, transactions, dividends, today }) {
   const recurring = findRecurring(own, today);
   const costs = recurring.map((item) => ({ key: item.key, name: item.name, date: item.nextDate, amount: item.amount })).filter(isExpected);
   const incomes = findRecurringIncome(own, today).filter(isExpected);
-  const bills = accounts.filter((account) => account.type === CARD_TYPE).flatMap((account) => {
-    const bill = getCardBill(account, today);
-    return bill?.due && bill.due <= end ? [{ key: account.id, name: account.name, date: bill.due, amount: bill.amount }] : [];
-  });
+  const allBills = accounts.filter((account) => account.type === CARD_TYPE).flatMap((account) => listBills(account, today));
+  const bills = allBills.filter((item) => item.date && item.date <= end);
+  const laterBills = allBills.filter((item) => !item.date || item.date > end);
   const payouts = dividends.filter((item) => item.paymentDate > today && item.paymentDate <= end)
     .map((item) => ({ key: item.id, name: item.assetLabel, date: item.paymentDate, amount: item.amount }));
 
   const recurringKeys = new Set(recurring.map((item) => item.key));
   const months = [1, 2, 3].map((amount) => shiftMonth(month, -amount)).filter((item) => own.some((row) => row.date?.startsWith(item)));
   const everydayTotals = months.map((item) => own.reduce((total, row) => (
-    row.date?.startsWith(item) && row.type === "expense" && countsInBudget(row) && !recurringKeys.has(merchantKey(row)) ? total + row.value : total
+    row.date?.startsWith(item) && row.type === "expense" && countsInBudget(row) && !recurringKeys.has(merchantKey(row)) ? total + getOwnValue(row) : total
   ), 0));
   const daysLeft = Number(end.slice(8)) - Number(today.slice(8));
   const everyday = roundMoney(median(everydayTotals) / 30 * daysLeft);
@@ -82,7 +86,9 @@ export function forecastMonth({ accounts, transactions, dividends, today }) {
     { key: "scheduled", label: "Lançamentos futuros", amount: roundMoney(scheduled.reduce((total, item) => total + signedValue(item), 0)),
       items: scheduled.map((item) => ({ key: item.id, name: item.description, date: item.date, amount: item.value })) },
     { key: "everyday", label: "Gastos do dia a dia", amount: -everyday, items: [] },
+    { key: "laterBills", label: "Faturas que vencem depois", amount: -sum(laterBills), items: laterBills },
   ].filter((line) => line.amount !== 0)
-    .map((line) => ({ ...line, items: line.items.sort((first, second) => first.date.localeCompare(second.date)) }));
-  return { end, daysLeft, balance, lines, total: roundMoney(lines.reduce((total, line) => total + line.amount, balance)) };
+    .map((line) => ({ ...line, items: line.items.sort((first, second) => (first.date ?? "9999").localeCompare(second.date ?? "9999")) }));
+  const total = roundMoney(lines.reduce((sumOfLines, line) => sumOfLines + line.amount, balance));
+  return { end, daysLeft, balance, lines, total, accountTotal: roundMoney(total + sum(laterBills)) };
 }

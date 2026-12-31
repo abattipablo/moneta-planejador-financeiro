@@ -1,4 +1,4 @@
-import { countsInBudget, csvCell, formatDate, roundMoney, shiftMonth, signedValue, toCsv, toIsoDate } from "./finance.js";
+import { addDays, countsInBudget, csvCell, formatDate, formatMoney, getOwnValue, roundMoney, shiftMonth, signedValue, toCsv, toIsoDate } from "./finance.js";
 
 export const exportTypes = [
   { key: "income", label: "Receitas", singular: "Receita", group: "transactions" },
@@ -13,6 +13,7 @@ const typeNames = new Map(exportTypes.map((item) => [item.key, item.singular]));
 
 export const exportPeriods = [
   ["month", "Este mês"], ["last-month", "Mês passado"], ["year", "Este ano"], ["last-year", "Ano passado"],
+  ["30-days", "Últimos 30 dias"], ["60-days", "Últimos 60 dias"], ["90-days", "Últimos 90 dias"],
   ["12-months", "Últimos 12 meses"], ["all", "Todo o histórico"], ["custom", "Escolher datas"],
 ];
 
@@ -25,6 +26,7 @@ function monthEnd(month) {
 export function getExportRange(period, today) {
   const month = today.slice(0, 7);
   const year = Number(today.slice(0, 4));
+  if (period.endsWith("-days")) return { start: addDays(today, 1 - parseInt(period, 10)), end: today };
   switch (period) {
     case "month": return { start: `${month}-01`, end: monthEnd(month) };
     case "last-month": return { start: `${shiftMonth(month, -1)}-01`, end: monthEnd(shiftMonth(month, -1)) };
@@ -45,7 +47,7 @@ export function buildExportRows({ accounts, dividends, fixedIncome, investments,
     ...transactions.map((item) => ({
       key: item.type, date: item.date, description: item.description, category: item.category,
       accountId: item.accountId, account: accountNames.get(item.accountId), value: signedValue(item),
-      inBudget: countsInBudget(item), status: countsInBudget(item) ? "Conta no orçamento" : "Fora do orçamento", note: item.isPending ? "Compra pendente no banco" : item.note,
+      inBudget: countsInBudget(item), status: countsInBudget(item) ? "Conta no orçamento" : "Fora do orçamento", note: item.isPending ? "Compra pendente no banco" : getOwnValue(item) < item.value ? `Sua parte: ${formatMoney(getOwnValue(item))}` : item.note,
     })),
     ...operations.map((item) => {
       const asset = assets.get(item.investmentId);

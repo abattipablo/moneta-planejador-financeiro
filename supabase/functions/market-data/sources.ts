@@ -10,7 +10,7 @@ type AssetData = {
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const isoDate = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
-const cryptoNames: Record<string, string> = {
+export const cryptoNames: Record<string, string> = {
   BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana", USDT: "Tether", USDC: "USD Coin", BNB: "BNB", XRP: "XRP",
   ADA: "Cardano", DOGE: "Dogecoin", LTC: "Litecoin", LINK: "Chainlink", AVAX: "Avalanche", DOT: "Polkadot",
 };
@@ -143,6 +143,46 @@ export async function getAssets(http: Http, token: string | undefined, assets: A
     if (official) found.push({ ticker, name: null, price: null, months: {}, dividends: official, splits: [] });
   });
   return { assets: found, errors, updatedAt: new Date().toISOString() };
+}
+
+type Quote = { ticker: string; price: number; previous: number; weekAgo: number; date: string };
+
+async function getStockQuote(http: Http, ticker: string): Promise<Quote> {
+  const result = (await getJson(http, `https://query1.finance.yahoo.com/v8/finance/chart/${ticker}.SA?range=1mo&interval=1d`)).chart?.result?.[0];
+  const price = Number(result?.meta?.regularMarketPrice);
+  const closes = ((result?.timestamp ?? []) as number[]).map((time, index) => ({ date: isoDate(time), close: result.indicators?.quote?.[0]?.close?.[index] }))
+    .filter((item) => item.close > 0);
+  // O horário da última negociação diz de que pregão é o preço: de manhã cedo e no fim de semana, é do anterior.
+  const date = result?.meta?.regularMarketTime > 0 ? isoDate(result.meta.regularMarketTime) : closes.at(-1)?.date;
+  const previous = closes.filter((item) => item.date < date!).at(-1)?.close;
+  if (!(price > 0) || !date || !previous) throw new Error("Sem preço.");
+  const weekStart = new Date(Date.parse(date) - 7 * 86400000).toISOString().slice(0, 10);
+  return { ticker, price, previous, weekAgo: closes.filter((item) => item.date <= weekStart).at(-1)?.close ?? previous, date };
+}
+
+async function getCryptoQuote(http: Http, ticker: string): Promise<Quote> {
+  const getHours = async (symbol: string) => {
+    const rows = await getJson(http, `https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=1h&limit=169`);
+    if (!Array.isArray(rows) || rows.length < 25) throw new Error("Moeda não encontrada.");
+    return rows.map((row) => Number(row[4]));
+  };
+  let closes: number[];
+  try {
+    closes = await getHours(`${ticker}BRL`);
+  } catch {
+    const [coin, dollar] = await Promise.all([getHours(`${ticker}USDT`), getHours("USDTBRL")]);
+    const size = Math.min(coin.length, dollar.length);
+    closes = coin.slice(-size).map((price, index) => price * dollar.slice(-size)[index]);
+  }
+  return { ticker, price: closes.at(-1)!, previous: closes.at(-25)!, weekAgo: closes[0], date: new Date().toISOString().slice(0, 10) };
+}
+
+/** Preço de agora, do pregão anterior (24 horas atrás, em cripto) e de sete dias atrás. Quem falhar fica de fora. */
+export async function getQuotes(http: Http, assets: Asset[]) {
+  const results = await Promise.allSettled(assets.map(({ ticker, type }) => (
+    type === "Criptomoedas" ? getCryptoQuote(http, ticker) : getStockQuote(http, ticker)
+  )));
+  return results.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
 }
 
 /** Data-com e pagamento publicados no Fundamentus. Vazio quando o site não responde. */

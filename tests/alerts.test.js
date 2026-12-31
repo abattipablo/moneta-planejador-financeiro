@@ -41,7 +41,9 @@ test("junta avisos do mesmo assunto", () => {
   assert.equal(group.title, "7 ativos no seu preço-alvo");
   assert.match(group.body, /e mais 2$/);
   assert.equal(group.keys.length, 7);
-  assert.deepEqual(readAlertSettings({ bills: false }), { targets: true, dividends: true, bills: false, budgets: true });
+  assert.deepEqual(readAlertSettings({ bills: false }), {
+    targets: true, dividends: true, bills: false, budgets: true, digestMorning: true, digestEvening: true, digestWeekly: true,
+  });
 });
 
 test("proventos a pagar usam a data publicada e os antigos ficam iguais", async () => {
