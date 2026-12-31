@@ -578,6 +578,27 @@ p { text-wrap: pretty; }
 .budget-pace { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .budget-pace.is-warning strong { color: var(--ochre-ink); }
 
+.budget-plan { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.suggestion-row + .budget-plan { padding-top: 0; border-top: 0; }
+.budget-plan dl { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; margin: 0; }
+.budget-plan dl div { min-width: 0; }
+.budget-plan dt { color: var(--muted); font-size: 13px; }
+.budget-plan dd { margin: 4px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.budget-plan p { margin: 10px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.budget-review { margin-top: 14px; }
+.budget-review article { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.budget-review article > div:first-child { display: grid; flex: 1 1 320px; gap: 5px; }
+.budget-review :is(h3,article p) { margin: 0; }
+.budget-review h3 { font-size: 15px; }
+.budget-review article p { font-size: 14px; line-height: 1.5; }
+.budget-review > .budget-pace { margin-top: 12px; }
+.budget-review-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media(max-width:760px) {
+  .budget-plan dl { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .budget-review-actions { width: 100%; }
+  .budget-review-actions button { flex: 1 1 auto; }
+}
+
 /* Simulação das metas e da aposentadoria. */
 .goal-plan { display: grid; gap: 10px; }
 .goal-plan label { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; font-size: 14px; }

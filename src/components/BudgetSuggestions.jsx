@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { suggestBudgets } from "../lib/budgets";
+import { getBudgetPlan, suggestBudgets } from "../lib/budgets";
 import { formatMoney } from "../lib/finance";
+import BudgetPlan from "./BudgetPlan";
 import NumberInput from "./NumberInput";
 
 /** Limites prontos pela média de gastos. A pessoa só confere, ajusta e salva. */
@@ -67,6 +68,7 @@ function BudgetSuggestions({ currentMonth, monthBudgets, onSave, transactions })
           </div>
         );
       })}
+      <BudgetPlan plan={getBudgetPlan({ transactions, limits: [...monthBudgets, ...chosen], currentMonth })} />
       {error && <p className="form-submit-error" role="alert">{error}</p>}
       <div className="form-actions">
         <span>Total: <strong>{formatMoney(chosen.reduce((total, item) => total + item.limitAmount, 0))}</strong> por mês</span>

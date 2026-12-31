@@ -28,7 +28,7 @@ O projeto permite registrar receitas, despesas e investimentos, acompanhar o res
 - Gráfico mensal de receitas e despesas e despesas por categoria.
 - Cadastro, edição e exclusão de lançamentos.
 - Cadastro de contas e vínculo dos lançamentos com uma conta.
-- Orçamentos por categoria que se repetem todo mês, com limites sugeridos pelos seus gastos, previsão de fechamento e alerta a partir de 80%.
+- Orçamentos por categoria que se repetem todo mês, com limites sugeridos pelos seus gastos, revisão dos que estão errados há meses, comparação com a renda e os investimentos, previsão de fechamento e alerta a partir de 80%.
 - Metas ligadas a uma conta ou investimento, com simulação de quando você chega lá.
 - Plano de aposentadoria com a renda por mês em dinheiro de hoje, já descontada a inflação.
 - Ferramentas: fluxo de caixa descontado de ações, preço justo de FII (modelo de Gordon), preço teto, juros compostos, metas mensais, renda passiva, CDB ou LCI, conversão de taxas, reserva de emergência, à vista ou parcelado e financiamento.

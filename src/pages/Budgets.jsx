@@ -1,9 +1,11 @@
 import { useState } from "react";
 import ConfirmDialog from "../components/ConfirmDialog";
+import BudgetPlan from "../components/BudgetPlan";
+import BudgetReview from "../components/BudgetReview";
 import BudgetSuggestions from "../components/BudgetSuggestions";
 import PaybackPeople from "../components/PaybackPeople";
 import NumberInput from "../components/NumberInput";
-import { projectBudget } from "../lib/budgets";
+import { getBudgetPlan, getLimitHistory, projectBudget } from "../lib/budgets";
 import { countsInBudget, expenseCategories, getOwnValue, getToday, shiftMonth } from "../lib/finance";
 
 
@@ -82,6 +84,7 @@ function Budgets({
   const today = getToday();
   const isCurrentMonth = selectedMonth === today.slice(0, 7);
   const daysLeft = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0).getDate() - Number(today.slice(8)) + 1;
+  const plan = getBudgetPlan({ transactions, limits: monthBudgets, currentMonth: today.slice(0, 7) });
   const outside = Object.entries(expensesByCategory)
     .reduce((total, [item, value]) => monthBudgets.some((budget) => budget.category === item) ? total : total + value, 0);
 
@@ -191,7 +194,9 @@ function Budgets({
         <form className="budget-form panel" onSubmit={handleSubmit}>
           <div className="form-heading">
             <h2>{editingId ? "Editar orçamento" : "Novo orçamento"}</h2>
-            <p>O limite vale para {formatMonthLabel(selectedMonth)}.</p>
+            <p>{selectedMonth >= today.slice(0, 7)
+              ? `O limite vale a partir de ${formatMonthLabel(selectedMonth)} e se repete todo mês, até você mudar.`
+              : `O limite vale só para ${formatMonthLabel(selectedMonth)}.`}</p>
           </div>
 
           <label className="form-field" htmlFor="budget-category">
@@ -243,6 +248,8 @@ function Budgets({
             </article>
           </section>
 
+          {isCurrentMonth && <BudgetReview budgets={budgets} currentMonth={selectedMonth} onUpdate={onUpdateBudget} plan={plan} transactions={transactions} />}
+
           <PaybackPeople onSave={onSaveSharing} sharing={sharing} today={today} transactions={transactions} />
 
           {selectedMonth >= today.slice(0, 7) && (
@@ -261,6 +268,8 @@ function Budgets({
               <span>{monthBudgets.length} {monthBudgets.length === 1 ? "orçamento" : "orçamentos"}</span>
             </div>
 
+            {isCurrentMonth && monthBudgets.length > 0 && <BudgetPlan plan={plan} />}
+
             {monthBudgets.length > 0 ? (
               <div className="budget-cards">
                 {monthBudgets.map((budget) => {
@@ -269,6 +278,8 @@ function Budgets({
                   const isOverLimit = percentage > 100;
                   const isNearLimit = percentage >= 80 && !isOverLimit;
                   const projected = isCurrentMonth ? projectBudget({ category: budget.category, transactions, today }) : null;
+                  const history = isCurrentMonth && isOverLimit ? getLimitHistory({ budgets, category: budget.category, transactions, currentMonth: selectedMonth }) : [];
+                  const timesOver = history.filter((value) => value > budget.limitAmount).length;
                   const willExceed = !isOverLimit && projected > budget.limitAmount;
 
                   return (
@@ -297,6 +308,14 @@ function Budgets({
                           {willExceed && <strong>Deve passar do limite. </strong>}
                           {projected !== null && `No seu ritmo, fecha o mês em ${currencyFormatter.format(projected)}. `}
                           {budget.limitAmount > spent && `Para não passar, gaste até ${currencyFormatter.format((budget.limitAmount - spent) / daysLeft)} por dia.`}
+                        </p>
+                      )}
+
+                      {history.length > 0 && (
+                        <p className="budget-pace">
+                          {timesOver === 0
+                            ? `Não tinha passado ${history.length === 1 ? "no mês anterior" : `nos últimos ${history.length} meses`}. Pode ser algo eventual.`
+                            : `Antes deste mês, passou em ${timesOver} ${history.length === 1 ? "mês" : `dos últimos ${history.length} meses`}.`}
                         </p>
                       )}
 

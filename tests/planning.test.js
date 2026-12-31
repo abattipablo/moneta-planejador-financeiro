@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { findAlerts } from "../src/lib/alerts.js";
-import { getHistoryMonths, getMonthBudgets, projectBudget, suggestBudgets } from "../src/lib/budgets.js";
+import { getBudgetPlan, getHistoryMonths, getMonthBudgets, projectBudget, reviewBudgets, suggestBudgets } from "../src/lib/budgets.js";
 import { getExportRange } from "../src/lib/exportData.js";
 import { filterByPeriod } from "../src/lib/finance.js";
 import { isSourceTaken, listGoalSources, projectGoal, resolveGoal } from "../src/lib/goalPlans.js";
@@ -36,6 +36,33 @@ test("prevê o fechamento com o que costuma ser gasto no resto do mês", () => {
   const rows = [spend("2026-11-05", 100), spend("2026-11-25", 300), spend("2026-12-05", 100), spend("2026-12-20", 200), spend("2027-01-04", 150)];
   assert.equal(projectBudget({ category: "Supermercado", transactions: rows, today: "2027-01-10" }), 400);
   assert.equal(projectBudget({ category: "Supermercado", transactions: rows.slice(-1), today: "2027-01-10" }), null);
+});
+
+test("revisa o limite só quando o padrão se repete", () => {
+  const months = ["2026-12", "2026-11", "2026-10", "2026-09", "2026-08", "2026-07"];
+  // Valores do mês mais novo para o mais antigo. O limite de hoje é sempre 500.
+  const review = (values, limited = months.slice(-6)) => reviewBudgets({
+    currentMonth: "2027-01", budgets: ["2027-01", ...limited].map((month) => ({ category: "Supermercado", month: `${month}-01`, limitAmount: 500 })),
+    transactions: [spend("2026-06-01", 1, "Outros"), ...values.map((value, index) => spend(`${months[index]}-10`, value))],
+  }).map(({ limitAmount, months: count, over }) => [limitAmount, count, over]);
+  assert.deepEqual(review([900, 450, 450, 450, 450, 450]), []);
+  assert.deepEqual(review([610, 620, 630, 450, 450, 450]), [[620, 6, 3]]);
+  assert.deepEqual(review([450, 700, 700, 700, 700, 450]), [[700, 6, 4]]);
+  assert.deepEqual(review([510, 510, 510, 510, 510, 510]), []);
+  assert.deepEqual(review([700, 700, 700, 700, 700, 700], months.slice(0, 2)), []);
+  assert.deepEqual(review([200, 210, 300, 100, 100, 100]), [[300, 6, 0]]);
+  assert.deepEqual(review([200, 400, 200, 200, 200, 200]), []);
+  assert.deepEqual(review([0, 0, 0, 0, 0, 0]), []);
+  // Estourou neste mês: não é hora de sugerir um limite menor.
+  months.unshift("2027-01");
+  assert.deepEqual(review([600, 200, 200, 200, 200, 200, 200]), []);
+});
+
+test("divide a renda entre limites, investimentos e sobra", () => {
+  const transactions = ["2026-10", "2026-11", "2026-12"].flatMap((month, index) => [
+    { ...spend(`${month}-05`, 5000, "Salário"), type: "income" }, { ...spend(`${month}-06`, 700 + index * 100, "Investimentos"), type: "investment" },
+  ]);
+  assert.deepEqual(getBudgetPlan({ transactions, limits: [{ limitAmount: 3705 }], currentMonth: "2027-01" }), { income: 5000, invested: 800, limits: 3705, left: 495 });
 });
 
 test("limites se repetem no mês novo, mas não voltam depois de apagados", () => {

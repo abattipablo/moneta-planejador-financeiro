@@ -17,12 +17,12 @@ export function getMonthBudgets(budgets, month, copiedMonth = null) {
   return source ? budgets.filter((item) => item.month.startsWith(source)) : [];
 }
 
-/** Até três meses completos antes de `month`. O primeiro mês do histórico só entra se tiver dados desde o começo. */
-export function getHistoryMonths(transactions, month) {
+/** Até `count` meses completos antes de `month`. O primeiro mês do histórico só entra se tiver dados desde o começo. */
+export function getHistoryMonths(transactions, month, count = 3) {
   const dates = transactions.map((item) => item.date).filter(Boolean).sort();
   if (dates.length === 0) return [];
   const first = Number(dates[0].slice(8)) <= 7 ? dates[0].slice(0, 7) : shiftMonth(dates[0].slice(0, 7), 1);
-  return [1, 2, 3].map((amount) => shiftMonth(month, -amount)).filter((item) => item >= first);
+  return Array.from({ length: count }, (_, index) => shiftMonth(month, -index - 1)).filter((item) => item >= first);
 }
 
 const roundLimit = (value) => {
@@ -35,6 +35,50 @@ export function getUsualIncome(transactions, currentMonth) {
   const months = getHistoryMonths(transactions, currentMonth);
   const sum = (rows) => median(months.map((month) => sumType(rows.filter((item) => item.date?.startsWith(month)), "income")));
   return roundMoney(sum(transactions.filter((item) => item.category === "Salário")) || sum(transactions));
+}
+
+/** Divisão de um mês comum: renda, limites, o que costuma ser investido e a sobra. */
+export function getBudgetPlan({ transactions, limits, currentMonth }) {
+  const months = getHistoryMonths(transactions, currentMonth);
+  const income = getUsualIncome(transactions, currentMonth);
+  const invested = roundMoney(median(months.map((month) => sumType(transactions.filter((item) => item.date?.startsWith(month)), "investment"))));
+  const total = roundMoney(limits.reduce((sum, item) => sum + item.limitAmount, 0));
+  return { income, invested, limits: total, left: roundMoney(income - total - invested) };
+}
+
+const sumCategory = (transactions, category, month) => roundMoney(transactions.reduce((total, item) => (
+  item.type === "expense" && item.category === category && item.date?.startsWith(month) && countsInBudget(item) ? total + getOwnValue(item) : total
+), 0));
+
+/** Gasto da categoria nos últimos seis meses completos em que ela tinha limite, do mais novo para o mais antigo. */
+export function getLimitHistory({ budgets, category, transactions, currentMonth }) {
+  return getHistoryMonths(transactions, currentMonth, 6)
+    .filter((month) => budgets.some((item) => item.category === category && item.month.startsWith(month)))
+    .map((month) => sumCategory(transactions, category, month));
+}
+
+/**
+ * Limites que não combinam mais com os gastos, sempre comparando com o limite de hoje.
+ * Aumenta se passou nos três últimos meses ou em quatro dos seis últimos. Passar por menos de 5% não conta.
+ * Diminui se em três meses ou mais, contando o atual, o gasto nunca chegou a 70% do limite.
+ */
+export function reviewBudgets({ budgets, transactions, currentMonth }) {
+  return budgets.filter((item) => item.month.startsWith(currentMonth)).flatMap((budget) => {
+    const spent = getLimitHistory({ budgets, category: budget.category, transactions, currentMonth });
+    if (spent.length < 3) return [];
+    const isOver = (value) => value > budget.limitAmount * 1.05;
+    const over = spent.filter(isOver).length;
+    const isRecent = spent.slice(0, 3).every(isOver);
+    const base = { budget, months: spent.length, over };
+    if (isRecent || over >= 4) {
+      const typical = roundMoney(median(isRecent ? spent.slice(0, 3) : spent));
+      return [{ ...base, typical, limitAmount: roundLimit(typical) }];
+    }
+    // O mês atual ainda não acabou, mas já basta para mostrar que o limite não está sobrando.
+    const highest = Math.max(...spent, sumCategory(transactions, budget.category, currentMonth));
+    const limitAmount = roundLimit(highest);
+    return highest > 0 && highest < budget.limitAmount * 0.7 && limitAmount < budget.limitAmount ? [{ ...base, typical: roundMoney(median(spent)), limitAmount }] : [];
+  });
 }
 
 /**
