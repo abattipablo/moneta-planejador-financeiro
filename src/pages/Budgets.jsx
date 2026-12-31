@@ -5,8 +5,8 @@ import BudgetReview from "../components/BudgetReview";
 import BudgetSuggestions from "../components/BudgetSuggestions";
 import PaybackPeople from "../components/PaybackPeople";
 import NumberInput from "../components/NumberInput";
-import { getBudgetPlan, getLimitHistory, projectBudget } from "../lib/budgets";
-import { countsInBudget, expenseCategories, getOwnValue, getToday, shiftMonth } from "../lib/finance";
+import { getBudgetPlan, getGeneralBudgets, getLimitHistory, projectBudget } from "../lib/budgets";
+import { countsInBudget, expenseCategories, getOwnValue, getToday } from "../lib/finance";
 
 
 const currencyFormatter = new Intl.NumberFormat("pt-BR", {
@@ -29,10 +29,10 @@ function formatMonthLabel(month) {
 }
 
 function Budgets({
+  budgetMonth,
   budgets,
   categories,
-  onAddBudget,
-  onCopyBudgets,
+  onAddBudgets,
   onDeleteBudget,
   onSaveSharing,
   onUpdateBudget,
@@ -43,16 +43,17 @@ function Budgets({
   const [showForm, setShowForm] = useState(false);
   const [category, setCategory] = useState("");
   const [limitAmount, setLimitAmount] = useState("");
-  const [editingId, setEditingId] = useState(null);
+  const [editing, setEditing] = useState(null);
   const [formError, setFormError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [budgetToDelete, setBudgetToDelete] = useState(null);
   const [deleteError, setDeleteError] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const monthBudgets = budgets.filter((budget) =>
-    budget.month.startsWith(selectedMonth),
-  );
+  const today = getToday();
+  const currentMonth = today.slice(0, 7);
+  const isPast = selectedMonth < currentMonth;
+  const monthBudgets = getGeneralBudgets({ budgets, month: selectedMonth, currentMonth, copiedMonth: budgetMonth });
 
   const expensesByCategory = transactions
     .filter(
@@ -77,29 +78,16 @@ function Budgets({
     0,
   );
 
-  const previousBudgets = selectedMonth
-    ? budgets.filter((budget) => budget.month.startsWith(shiftMonth(selectedMonth, -1)))
-    : [];
-
-  const today = getToday();
-  const isCurrentMonth = selectedMonth === today.slice(0, 7);
+  const isCurrentMonth = selectedMonth === currentMonth;
   const daysLeft = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0).getDate() - Number(today.slice(8)) + 1;
-  const plan = getBudgetPlan({ transactions, limits: monthBudgets, currentMonth: today.slice(0, 7) });
+  const plan = getBudgetPlan({ transactions, limits: monthBudgets, currentMonth });
   const outside = Object.entries(expensesByCategory)
     .reduce((total, [item, value]) => monthBudgets.some((budget) => budget.category === item) ? total : total + value, 0);
-
-  async function handleCopyPrevious() {
-    setFormError("");
-    setIsSaving(true);
-    const error = await onCopyBudgets(previousBudgets, selectedMonth);
-    if (error) setFormError(error);
-    setIsSaving(false);
-  }
 
   function resetForm() {
     setCategory("");
     setLimitAmount("");
-    setEditingId(null);
+    setEditing(null);
     setFormError("");
     setIsSaving(false);
   }
@@ -112,7 +100,7 @@ function Budgets({
   function handleEditClick(budget) {
     setCategory(budget.category);
     setLimitAmount(String(budget.limitAmount));
-    setEditingId(budget.id);
+    setEditing(budget);
     setFormError("");
     setShowForm(true);
   }
@@ -122,19 +110,13 @@ function Budgets({
     setFormError("");
     setIsSaving(true);
 
-    const budgetData = {
-      category,
-      month: selectedMonth,
-      limitAmount: Number(limitAmount),
-    };
-    const error = editingId
-      ? await onUpdateBudget({ id: editingId, ...budgetData })
-      : await onAddBudget(budgetData);
+    const budgetData = { category, limitAmount: Number(limitAmount) };
+    const error = editing ? await onUpdateBudget(editing, budgetData) : await onAddBudgets([budgetData]);
 
     if (error) {
       setFormError(
         error.includes("budgets_user_category_month_key")
-          ? "Já existe um orçamento para essa categoria neste mês."
+          ? "Já existe um limite para essa categoria."
           : error,
       );
       setIsSaving(false);
@@ -152,7 +134,7 @@ function Budgets({
   async function confirmDelete() {
     setIsDeleting(true);
 
-    const error = await onDeleteBudget(budgetToDelete.id);
+    const error = await onDeleteBudget(budgetToDelete);
 
     if (error) {
       setDeleteError(error);
@@ -169,7 +151,7 @@ function Budgets({
       <header className="page-header">
         <div>
           <h1>Orçamentos</h1>
-          <p>Limites por categoria, que se repetem todo mês.</p>
+          <p>Um orçamento só, que vale para todos os meses. Escolha o mês para ver os gastos.</p>
         </div>
 
         <div className="budget-header-actions">
@@ -177,14 +159,14 @@ function Budgets({
             Mês
             <input
               id="budget-month"
-              onChange={(event) => setSelectedMonth(event.target.value)}
+              onChange={(event) => setSelectedMonth(event.target.value || currentMonth)}
               type="month"
               value={selectedMonth}
             />
           </label>
-          {!showForm && (
+          {!showForm && !isPast && (
             <button className="primary-button" onClick={() => setShowForm(true)} type="button">
-              + Novo orçamento
+              + Novo limite
             </button>
           )}
         </div>
@@ -193,10 +175,8 @@ function Budgets({
       {showForm ? (
         <form className="budget-form panel" onSubmit={handleSubmit}>
           <div className="form-heading">
-            <h2>{editingId ? "Editar orçamento" : "Novo orçamento"}</h2>
-            <p>{selectedMonth >= today.slice(0, 7)
-              ? `O limite vale a partir de ${formatMonthLabel(selectedMonth)} e se repete todo mês, até você mudar.`
-              : `O limite vale só para ${formatMonthLabel(selectedMonth)}.`}</p>
+            <h2>{editing ? "Editar limite" : "Novo limite"}</h2>
+            <p>O limite vale para todos os meses, até você mudar. Os meses que já passaram ficam como estavam.</p>
           </div>
 
           <label className="form-field" htmlFor="budget-category">
@@ -225,7 +205,7 @@ function Budgets({
               Cancelar
             </button>
             <button className="primary-button" disabled={isSaving} type="submit">
-              {isSaving ? "Salvando..." : "Salvar orçamento"}
+              {isSaving ? "Salvando..." : "Salvar limite"}
             </button>
           </div>
         </form>
@@ -252,23 +232,23 @@ function Budgets({
 
           <PaybackPeople onSave={onSaveSharing} sharing={sharing} today={today} transactions={transactions} />
 
-          {selectedMonth >= today.slice(0, 7) && (
+          {!isPast && (
             <BudgetSuggestions
-              key={selectedMonth} currentMonth={today.slice(0, 7)} monthBudgets={monthBudgets}
-              onSave={(items) => onCopyBudgets(items, selectedMonth)} transactions={transactions}
+              currentMonth={currentMonth} monthBudgets={monthBudgets}
+              onSave={onAddBudgets} transactions={transactions}
             />
           )}
 
           <section className="budget-list panel" aria-label="Lista de orçamentos">
             <div className="panel-title-row">
               <div>
-                <h2>Orçamentos de {formatMonthLabel(selectedMonth)}</h2>
-                <p>{monthBudgets.length > 0 && outside > 0 ? `Fora dos limites, você gastou ${currencyFormatter.format(outside)} em outras categorias.` : "O gasto é calculado pelos seus lançamentos de despesa."}</p>
+                <h2>{isPast ? `Orçamento em ${formatMonthLabel(selectedMonth)}` : "Meu orçamento"}</h2>
+                <p>{monthBudgets.length > 0 && outside > 0 ? `Fora dos limites, você gastou ${currencyFormatter.format(outside)} em outras categorias.` : `Gastos de ${formatMonthLabel(selectedMonth)}, calculados pelos seus lançamentos.`}{isPast && " Para mudar um limite, volte ao mês atual."}</p>
               </div>
-              <span>{monthBudgets.length} {monthBudgets.length === 1 ? "orçamento" : "orçamentos"}</span>
+              <span>{monthBudgets.length} {monthBudgets.length === 1 ? "limite" : "limites"}</span>
             </div>
 
-            {isCurrentMonth && monthBudgets.length > 0 && <BudgetPlan plan={plan} />}
+            {!isPast && monthBudgets.length > 0 && <BudgetPlan plan={plan} />}
 
             {monthBudgets.length > 0 ? (
               <div className="budget-cards">
@@ -325,14 +305,14 @@ function Budgets({
                             ? `${currencyFormatter.format(spent - budget.limitAmount)} acima do limite`
                             : `${isNearLimit ? "Atenção: só " : ""}${currencyFormatter.format(budget.limitAmount - spent)} disponível`}
                         </span>
-                        <div>
+                        {!isPast && <div>
                           <button className="edit-button" onClick={() => handleEditClick(budget)} type="button">
                             Editar
                           </button>
                           <button className="delete-button" onClick={() => handleDeleteClick(budget)} type="button">
                             Excluir
                           </button>
-                        </div>
+                        </div>}
                       </div>
                     </article>
                   );
@@ -340,13 +320,7 @@ function Budgets({
               </div>
             ) : (
               <div className="empty-state">
-                <p>Nenhum orçamento cadastrado para este mês.</p>
-                {previousBudgets.length > 0 && (
-                  <button className="secondary-button" disabled={isSaving} onClick={handleCopyPrevious} type="button">
-                    {isSaving ? "Copiando..." : "Copiar do mês anterior"}
-                  </button>
-                )}
-                {formError && <p className="form-submit-error" role="alert">{formError}</p>}
+                <p>Você ainda não criou nenhum limite.</p>
               </div>
             )}
           </section>
@@ -354,14 +328,14 @@ function Budgets({
       )}
 
       <ConfirmDialog
-        confirmLabel="Excluir orçamento"
+        confirmLabel="Excluir limite"
         error={deleteError}
         isLoading={isDeleting}
         isOpen={Boolean(budgetToDelete)}
-        message={`O orçamento de ${budgetToDelete?.category ?? ""} será removido.`}
+        message={`O limite de ${budgetToDelete?.category ?? ""} será removido deste mês em diante.`}
         onCancel={() => setBudgetToDelete(null)}
         onConfirm={confirmDelete}
-        title="Excluir orçamento?"
+        title="Excluir limite?"
       />
     </section>
   );

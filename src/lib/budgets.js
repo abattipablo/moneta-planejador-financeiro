@@ -7,14 +7,33 @@ export function median(values) {
 }
 
 /**
- * Orçamentos que valem no mês. Sem nenhum cadastrado, repete os do último mês que tinha.
- * `copiedMonth` é o último mês já repetido: se foi este e está vazio, a pessoa apagou todos.
+ * Orçamentos que valem no mês. O que falta vem do último mês que tinha limites.
+ * `copiedMonth` é o último mês já repetido: o que não está nele, ou depois dele, a pessoa apagou.
  */
 export function getMonthBudgets(budgets, month, copiedMonth = null) {
   const own = budgets.filter((item) => item.month.startsWith(month));
-  if (own.length > 0 || copiedMonth === month) return own;
-  const source = budgets.map((item) => item.month.slice(0, 7)).filter((item) => item < month).sort().at(-1);
-  return source ? budgets.filter((item) => item.month.startsWith(source)) : [];
+  const isPending = copiedMonth !== null && copiedMonth < month;
+  if (copiedMonth === month || (own.length > 0 && !isPending)) return own;
+  const source = budgets.map((item) => item.month.slice(0, 7)).filter((item) => item < month && (!isPending || item >= copiedMonth)).sort().at(-1);
+  if (!source) return own;
+  return [...own, ...budgets.filter((item) => item.month.startsWith(source) && !own.some((other) => other.category === item.category))];
+}
+
+/**
+ * O orçamento geral visto de qualquer mês. Os meses futuros seguem os limites de hoje.
+ * Os passados mostram os limites da época ou, se ainda não existiam, os de hoje.
+ */
+export function getGeneralBudgets({ budgets, month, currentMonth, copiedMonth }) {
+  const general = getMonthBudgets(budgets, currentMonth, copiedMonth);
+  if (month === currentMonth) return general;
+  if (month < currentMonth) {
+    const past = getMonthBudgets(budgets, month);
+    return past.length > 0 ? past : general;
+  }
+  const byCategory = new Map(general.map((item) => [item.category, item]));
+  budgets.filter((item) => item.month.slice(0, 7) > currentMonth && item.month.slice(0, 7) <= month)
+    .sort((first, second) => first.month.localeCompare(second.month)).forEach((item) => byCategory.set(item.category, item));
+  return [...byCategory.values()];
 }
 
 /** Até `count` meses completos antes de `month`. O primeiro mês do histórico só entra se tiver dados desde o começo. */

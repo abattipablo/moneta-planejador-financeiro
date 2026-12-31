@@ -733,75 +733,52 @@ function App() {
     return null;
   }
 
-  async function handleAddBudget(newBudget) {
-    const { data, error } = await supabase
-      .from("budgets")
-      .insert({
-        user_id: session.user.id,
-        category: newBudget.category,
-        month: `${newBudget.month}-01`,
-        limit_amount: newBudget.limitAmount,
-      })
-      .select("id, category, month, limit_amount")
-      .single();
+  /** Linhas da categoria deste mês em diante. O orçamento é geral, então mudam todas juntas. */
+  const findBudgetIds = (category) => budgets
+    .filter((item) => item.category === category && item.month.slice(0, 7) >= getToday().slice(0, 7)).map((item) => item.id);
 
+  async function changeBudgets(ids, values) {
+    const { data, error } = await supabase.from("budgets").update(values).in("id", ids).select("id, category, month, limit_amount");
     if (error) return error.message;
-
-    setBudgets((currentBudgets) => [formatBudgetFromDatabase(data), ...currentBudgets]);
-
+    const changed = new Map(data.map((item) => [item.id, formatBudgetFromDatabase(item)]));
+    setBudgets((current) => current.map((item) => changed.get(item.id) ?? item));
     return null;
   }
 
-  async function handleUpdateBudget(updatedBudget) {
+  async function handleAddBudgets(newBudgets) {
     const { data, error } = await supabase
       .from("budgets")
-      .update({
-        category: updatedBudget.category,
-        month: `${updatedBudget.month}-01`,
-        limit_amount: updatedBudget.limitAmount,
-      })
-      .eq("id", updatedBudget.id)
-      .select("id, category, month, limit_amount")
-      .single();
-
-    if (error) return error.message;
-
-    setBudgets((currentBudgets) =>
-      currentBudgets.map((budget) =>
-        budget.id === data.id ? formatBudgetFromDatabase(data) : budget,
-      ),
-    );
-
-    return null;
-  }
-
-  async function handleCopyBudgets(sourceBudgets, month) {
-    const { data, error } = await supabase
-      .from("budgets")
-      .insert(sourceBudgets.map((budget) => ({
+      .insert(newBudgets.map((budget) => ({
         user_id: session.user.id,
         category: budget.category,
-        month: `${month}-01`,
+        month: `${getToday().slice(0, 7)}-01`,
         limit_amount: budget.limitAmount,
       })))
       .select("id, category, month, limit_amount");
-
     if (error) return error.message;
+    setBudgets((current) => [...data.map(formatBudgetFromDatabase), ...current]);
 
-    setBudgets((currentBudgets) => [...data.map(formatBudgetFromDatabase), ...currentBudgets]);
-
+    // Meses futuros que já tinham um limite próprio passam a seguir o novo.
+    for (const { category, limitAmount } of newBudgets) {
+      const later = findBudgetIds(category);
+      const laterError = later.length > 0 ? await changeBudgets(later, { limit_amount: limitAmount }) : null;
+      if (laterError) return laterError;
+    }
     return null;
   }
 
-  async function handleDeleteBudget(budgetId) {
-    const { error } = await supabase.from("budgets").delete().eq("id", budgetId);
+  async function handleUpdateBudget(budget, { category, limitAmount }) {
+    const ids = findBudgetIds(budget.category);
+    // Sem linha deste mês em diante, o limite ainda é o repetido de um mês anterior.
+    return ids.length > 0 ? changeBudgets(ids, { category, limit_amount: limitAmount }) : handleAddBudgets([{ category, limitAmount }]);
+  }
 
+  async function handleDeleteBudget({ category }) {
+    const ids = findBudgetIds(category);
+    if (ids.length === 0) return "Os limites deste mês ainda estão sendo preparados. Recarregue a página e tente de novo.";
+    const { error } = await supabase.from("budgets").delete().in("id", ids);
     if (error) return error.message;
-
-    setBudgets((currentBudgets) =>
-      currentBudgets.filter((budget) => budget.id !== budgetId),
-    );
-
+    setBudgets((current) => current.filter((item) => !ids.includes(item.id)));
     return null;
   }
 
@@ -1257,9 +1234,9 @@ function App() {
     if (!userId || isLoadingData || !hasBudgetMonth || budgets.length === 0 || budgetMonth.value === month) return;
     if (copiedBudgetsRef.current === `${userId}:${month}`) return;
     copiedBudgetsRef.current = `${userId}:${month}`;
-    const repeated = getMonthBudgets(budgets, month).filter((item) => !item.month.startsWith(month));
+    const repeated = getMonthBudgets(budgets, month, budgetMonth.value ?? null).filter((item) => !item.month.startsWith(month));
     async function repeat() {
-      if (repeated.length > 0 && await handleCopyBudgets(repeated, month)) return;
+      if (repeated.length > 0 && await handleAddBudgets(repeated)) return;
       await budgetMonth.save(month);
     }
     repeat();
@@ -1415,10 +1392,10 @@ function App() {
 
         {activePage === "Orçamentos" && (
           <Budgets
+            budgetMonth={budgetMonth.value ?? null}
             budgets={budgets}
             categories={categories}
-            onAddBudget={handleAddBudget}
-            onCopyBudgets={handleCopyBudgets}
+            onAddBudgets={handleAddBudgets}
             onDeleteBudget={handleDeleteBudget}
             onSaveSharing={saveSharing}
             onUpdateBudget={handleUpdateBudget}

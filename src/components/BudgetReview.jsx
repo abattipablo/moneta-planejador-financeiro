@@ -24,7 +24,7 @@ function BudgetReview({ budgets, currentMonth, onUpdate, plan, transactions }) {
   async function change({ budget, limitAmount }) {
     setError("");
     setSavingId(budget.id);
-    const result = await onUpdate({ ...budget, month: currentMonth, limitAmount });
+    const result = await onUpdate(budget, { category: budget.category, limitAmount });
     setSavingId(null);
     if (result) setError(result);
   }

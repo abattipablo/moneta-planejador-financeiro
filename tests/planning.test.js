@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { findAlerts } from "../src/lib/alerts.js";
-import { getBudgetPlan, getHistoryMonths, getMonthBudgets, projectBudget, reviewBudgets, suggestBudgets } from "../src/lib/budgets.js";
+import { getBudgetPlan, getGeneralBudgets, getHistoryMonths, getMonthBudgets, projectBudget, reviewBudgets, suggestBudgets } from "../src/lib/budgets.js";
 import { getExportRange } from "../src/lib/exportData.js";
 import { filterByPeriod } from "../src/lib/finance.js";
 import { isSourceTaken, listGoalSources, projectGoal, resolveGoal } from "../src/lib/goalPlans.js";
@@ -74,6 +74,22 @@ test("limites se repetem no mês novo, mas não voltam depois de apagados", () =
   assert.deepEqual(names("2026-09"), []);
   const alerts = (budgetMonth) => findAlerts({ today: "2027-01-10", budgets, budgetMonth, transactions: [spend("2027-01-05", 45, "Lazer")] }).alerts.length;
   assert.deepEqual([alerts("2026-11"), alerts("2027-01")], [1, 0]);
+});
+
+test("o orçamento é geral e aparece em qualquer mês", () => {
+  const row = (month, category, limitAmount) => ({ month: `${month}-01`, category, limitAmount });
+  const see = (budgets, month, copiedMonth = "2026-12") => getGeneralBudgets({ budgets, month, currentMonth: "2026-12", copiedMonth }).map((item) => [item.category, item.limitAmount]);
+  const budgets = [row("2026-12", "Lazer", 50), row("2026-12", "Saúde", 90), row("2026-10", "Lazer", 30)];
+  assert.deepEqual(see(budgets, "2027-01"), [["Lazer", 50], ["Saúde", 90]]);
+  assert.deepEqual(see(budgets, "2027-08"), see(budgets, "2026-12"));
+  assert.deepEqual(see(budgets, "2026-11"), [["Lazer", 30]]);
+  assert.deepEqual(see(budgets, "2026-08"), [["Lazer", 50], ["Saúde", 90]]);
+  // Um mês futuro com limite próprio não esconde os outros, nem quando ele chega.
+  const mixed = [...budgets, row("2027-01", "Saúde", 100)];
+  assert.deepEqual(see(mixed, "2027-02"), [["Lazer", 50], ["Saúde", 100]]);
+  assert.deepEqual(getMonthBudgets(mixed, "2027-01", "2026-12").map((item) => [item.category, item.limitAmount]), [["Saúde", 100], ["Lazer", 50]]);
+  // Quem apagou tudo em dezembro não recebe de volta os limites de outubro.
+  assert.deepEqual(getMonthBudgets([row("2026-10", "Lazer", 30)], "2027-01", "2026-12"), []);
 });
 
 test("meta acompanha a conta ou o investimento ligado a ela", () => {
