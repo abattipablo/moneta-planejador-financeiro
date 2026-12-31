@@ -605,3 +605,4 @@ p { text-wrap: pretty; }
 .installment-owner select { min-height: 40px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--sand); color: var(--ink); }
 .installment-owner .form-field { width: 160px; }
 @media (max-width: 480px) { .installment-owner label, .installment-owner .form-field { width: 100%; } }
+.header-actions a.primary-button { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }

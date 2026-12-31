@@ -5,10 +5,12 @@ import { getBankSync, getHeldAssets, summarizeDividends, summarizePortfolio, sum
 import { buildEveningDigest, buildMorningDigest, buildWeeklyDigest, digestKey, getBrasiliaTime, getDueDigests } from "../../../src/lib/digests.js";
 import { buildDividends } from "../../../src/lib/dividendForecast.js";
 import { readPriceTargets } from "../../../src/lib/priceTargets.js";
+import { buildWidget } from "../../../src/lib/widget.js";
 import { adjustForSplits } from "../../../src/lib/valuation.js";
 import { addUpcomingPayouts, getAssets, getQuotes, readAssets } from "../market-data/sources.ts";
 import { getNews, type NewsRow } from "./news.ts";
 import { createVapidKeys, sendPush, type Subscription, type VapidKeys } from "./push.ts";
+import { createWidgetAccess } from "./widgetAccess.ts";
 
 type Env = Record<string, string | undefined>;
 type Http = (input: string, init?: RequestInit) => Promise<Response>;
@@ -24,6 +26,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
   status, headers: { ...corsHeaders, "Content-Type": "application/json", "Cache-Control": "no-store" },
 });
 const syncAge = 12 * 60 * 60 * 1000;
+const widgetSyncAge = 3 * 60 * 60 * 1000;
 const batchSize = 10;
 // Limite de ativos por consulta de notícias e variação, para caber no tempo da função.
 const maxAssets = 60;
@@ -47,6 +50,8 @@ export function createNotifyHandler(
   const read = async (query: string): Promise<Row[]> => await (await request(`/rest/v1/${query}`)).json();
   const write = (method: string, query: string, body?: unknown, prefer?: string) =>
     request(`/rest/v1/${query}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }, prefer);
+
+  const widgetAccess = createWidgetAccess(read, write, clock);
 
   /** Lê uma tabela inteira de uma pessoa, em páginas. */
   async function readAll(table: string, userId: string, columns: string) {
@@ -319,6 +324,24 @@ export function createNotifyHandler(
     if (ages.length === 0) await syncBank(user, time.date);
   }
 
+  async function readWidget(userId: string) {
+    const user: User = await (await request(`/auth/v1/admin/users/${userId}`)).json();
+    const { date: today } = getBrasiliaTime(new Date(clock()));
+    const data = createLoaders(user, today);
+    const held = await data.held();
+    const [accounts, transactions, budgets, quotes, news, dividends] = await Promise.all([
+      data.accounts(), data.transactions(), data.budgets(), attempt(loadQuotes(held), []),
+      attempt(loadNews(held), { items: [], updatedAt: null, isStale: true }),
+      attempt(data.dividends().then((result) => result.items), []),
+    ]);
+    // O banco pode levar mais de um minuto: o widget mostra o que há, e o gasto novo entra na próxima atualização.
+    runLater(syncBank(user, today, widgetSyncAge).catch((error) => console.error("notify:", error.message)));
+    return buildWidget({
+      today, news, bank: getBankSync(accounts), portfolio: summarizePortfolio(held, quotes), dividends: summarizeDividends(dividends, today),
+      spending: summarizeSpending({ transactions, budgets, budgetMonth: user.user_metadata?.budget_month ?? null, today }),
+    });
+  }
+
   async function runAll(vapid: VapidKeys) {
     const devices = await getDevices();
     for (const userId of new Set(devices.map((item) => item.user_id))) {
@@ -347,13 +370,35 @@ export function createNotifyHandler(
         return json({ ok: true }, 202);
       }
 
+      const body = await req.json().catch(() => null);
+      const widgetToken = req.headers.get("x-widget-token");
+      if (widgetToken) {
+        const userId = await widgetAccess.findUser(widgetToken);
+        if (!userId) return json({ error: "Conecte o widget de novo pelo Moneta." }, 401);
+        if (body?.action !== "widgetOff") return json(await readWidget(userId));
+        await widgetAccess.disconnect(widgetToken);
+        return json({ ok: true });
+      }
+      if (body?.action === "widgetConnect") {
+        const token = await widgetAccess.connect(body.code);
+        return token ? json({ token }) : json({ error: "Este código venceu ou já foi usado. Gere outro no Moneta, em Avisos." }, 400);
+      }
+
       const response = await http(`${env.SUPABASE_URL}/auth/v1/user`, {
         headers: { Authorization: req.headers.get("Authorization") ?? "", apikey: env.SUPABASE_ANON_KEY ?? serviceKey },
         signal: AbortSignal.timeout(10_000),
       });
       const user: User | null = response.ok ? await response.json() : null;
       if (!user?.id) return json({ error: "Entre na sua conta para usar os avisos." }, 401);
-      const body = await req.json().catch(() => null);
+      if (body?.action === "widgetStatus") return json({ devices: await widgetAccess.countDevices(user.id) });
+      if (body?.action === "widgetCode") {
+        const code = await widgetAccess.createCode(user.id);
+        return code ? json({ code }) : json({ error: "Você já conectou 5 celulares. Desconecte antes de ligar outro." }, 409);
+      }
+      if (body?.action === "widgetOff") {
+        await widgetAccess.disconnectAll(user.id);
+        return json({ devices: 0 });
+      }
       if (body?.action === "today") {
         const held = await createLoaders(user, getBrasiliaTime(new Date(clock())).date).held();
         const [quotes, news] = await Promise.all([

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { alertKinds, readAlertSettings } from "../lib/alerts";
 import { digestKinds } from "../lib/digests";
+import WidgetPanel from "../components/WidgetPanel";
 import { disablePush, enablePush, getPushStatus, testPush } from "../lib/pushNotifications";
 
 const texts = {
@@ -87,6 +88,8 @@ function Alerts({ settings }) {
           {digestKinds.map(renderOption)}
           <p>Cada resumo chega no máximo uma vez, no horário de Brasília, e abre a página Hoje. O da noite e o de domingo buscam os gastos no banco antes de sair.</p>
         </section>
+
+        <WidgetPanel />
       </div>
     </section>
   );

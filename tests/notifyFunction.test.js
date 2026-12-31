@@ -27,7 +27,7 @@ function createWorld({ time, bank = "ok", news = "ok", quotes = "ok", settings =
   const world = {
     time: Date.parse(time), bank, news, quotes, push: 201, log: new Set(), cache: new Map(), pushes: [], calls: [],
     account: { id: "a1", name: "Conta", type: "Conta corrente", opening_balance: 0, bank_id: "b1", bank_info: null, bank_synced_at: "2026-12-29T17:05:00Z" },
-    transactions: [...saved],
+    transactions: [...saved], widgets: [],
   };
   const off = { targets: false, dividends: false, bills: false, budgets: false };
   const user = { id: userId, email: "dono@exemplo.com", email_confirmed_at: "2026-01-01", user_metadata: { ...metadata, notifications: { ...off, ...settings } } };
@@ -68,6 +68,10 @@ function createWorld({ time, bank = "ok", news = "ok", quotes = "ok", settings =
     if (url.pathname.startsWith("/auth/v1/admin/users/")) return Response.json(user);
     if (url.pathname === "/auth/v1/user") return init.headers.Authorization === "Bearer dono" ? Response.json(user) : new Response("", { status: 401 });
     const table = url.pathname.split("/").at(-1);
+    if (table === "widget_access" && !init.method) {
+      const token = url.searchParams.get("token_hash").replace(/^eq\./, "");
+      return Response.json(world.widgets.filter((row) => token === "not.is.null" ? row.token_hash : row.token_hash === token));
+    }
     if (!init.method || init.method === "GET") return Response.json(tables[table]?.() ?? []);
     if (table === "notification_log" && init.method === "POST") {
       const added = body.filter(({ key }) => !world.log.has(key));
@@ -75,6 +79,18 @@ function createWorld({ time, bank = "ok", news = "ok", quotes = "ok", settings =
       return init.headers.Prefer.includes("representation") ? Response.json(added, { status: 201 }) : new Response(null, { status: 201 });
     }
     if (table === "notification_log" && init.method === "DELETE") world.log.delete(url.searchParams.get("key")?.replace(/^eq\./, ""));
+    if (table === "widget_access") {
+      const code = url.searchParams.get("code_hash")?.replace(/^eq\./, "");
+      if (init.method === "POST") world.widgets.push({ token_hash: null, ...body });
+      const token = url.searchParams.get("token_hash")?.replace(/^eq\./, "");
+      if (init.method === "DELETE") world.widgets = world.widgets.filter((row) => token ? row.token_hash !== token : code === "not.is.null" && !row.code_hash);
+      if (init.method === "PATCH") {
+        const limit = url.searchParams.get("code_expires_at").replace(/^gt\./, "");
+        const rows = world.widgets.filter((row) => row.code_hash === code && row.code_expires_at > limit);
+        for (const row of rows) Object.assign(row, body);
+        return Response.json(rows);
+      }
+    }
     if (table === "news_cache") for (const row of body) world.cache.set(row.ticker, { items: [], fetched_at: null, ...world.cache.get(row.ticker), ...row });
     if (table === "transactions" && init.method === "POST") world.transactions.push(...body.map((row, index) => ({ ...row, id: `t${index}` })));
     if (table === "accounts") Object.assign(world.account, body);
@@ -92,6 +108,11 @@ function createWorld({ time, bank = "ok", news = "ok", quotes = "ok", settings =
     return world.pushes.splice(0);
   };
   world.ask = (token) => handler(new Request("https://db.test", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ action: "today" }) }));
+  world.post = async (body, headers = {}) => {
+    const response = await handler(new Request("https://db.test", { method: "POST", headers, body: JSON.stringify(body) }));
+    await Promise.all(tasks);
+    return { status: response.status, body: await response.json() };
+  };
   return world;
 }
 
@@ -205,4 +226,66 @@ test("noite: em mês novo valem os limites do mês anterior", async () => {
   const time = "2027-01-05T23:07:00Z";
   assert.match(plain((await createWorld({ time }).run())[0].body), /Restam R\$ 1\.000,00/);
   assert.doesNotMatch((await createWorld({ time, metadata: { budget_month: "2027-01" } }).run())[0].body, /orçamentos/);
+});
+
+const owner = { Authorization: "Bearer dono" };
+async function connectWidget(world) {
+  const { body: { code } } = await world.post({ action: "widgetCode" }, owner);
+  return { code, ...(await world.post({ action: "widgetConnect", code })).body };
+}
+
+test("widget: o código vale uma vez e a chave só abre o resumo", async () => {
+  const world = createWorld({ time: night });
+  assert.equal((await world.post({ action: "widgetCode" })).status, 401);
+  const { code, token } = await connectWidget(world);
+  assert.match(token, /^[0-9a-f]{64}$/);
+  assert.ok(!JSON.stringify(world.widgets).includes(token));
+  assert.equal((await world.post({ action: "widgetConnect", code })).status, 400);
+  const { status, body } = await world.post({}, { "x-widget-token": token });
+  assert.equal(status, 200);
+  assert.deepEqual(body.pages.map((page) => page.title), ["Gastos de hoje", "Carteira", "Notícias"]);
+  assert.equal(body.pages[1].value, "+10,0%");
+  assert.equal((await world.post({ action: "today" }, { Authorization: `Bearer ${token}` })).status, 401);
+  assert.equal((await world.post({ action: "widgetStatus" }, owner)).body.devices, 1);
+  await world.post({ action: "widgetOff" }, owner);
+  assert.equal((await world.post({}, { "x-widget-token": token })).status, 401);
+});
+
+test("widget: código vencido, inventado ou disputado não gera chave a mais", async () => {
+  const world = createWorld({ time: night });
+  const { body: { code } } = await world.post({ action: "widgetCode" }, owner);
+  world.time += 11 * 60_000;
+  assert.equal((await world.post({ action: "widgetConnect", code })).status, 400);
+  for (const value of [undefined, 5, "abc", "a".repeat(64), "*"]) assert.equal((await world.post({ action: "widgetConnect", code: value })).status, 400);
+  const next = (await world.post({ action: "widgetCode" }, owner)).body.code;
+  const results = await Promise.all([1, 2].map(() => world.post({ action: "widgetConnect", code: next })));
+  assert.deepEqual(results.map((item) => item.status).sort(), [200, 400]);
+});
+
+test("widget: desconectar um celular não derruba o outro", async () => {
+  const world = createWorld({ time: night });
+  const [first, second] = [await connectWidget(world), await connectWidget(world)];
+  assert.equal((await world.post({ action: "widgetOff" }, { "x-widget-token": first.token })).status, 200);
+  assert.equal((await world.post({}, { "x-widget-token": first.token })).status, 401);
+  assert.equal((await world.post({}, { "x-widget-token": second.token })).status, 200);
+});
+
+test("widget: mostra o que há e busca o banco em seguida, sem esperar por ele", async () => {
+  const world = createWorld({ time: night, purchases: [lunch] });
+  const { token } = await connectWidget(world);
+  const ask = async () => (await world.post({}, { "x-widget-token": token })).body.pages[0];
+  assert.equal(plain((await ask()).value), "R$ 0,00");
+  const page = await ask();
+  assert.equal(plain(page.value), "R$ 42,50");
+  assert.deepEqual(page.lines.map((line) => line.text), ["Almoço"]);
+  assert.equal(askedBank(world), 1);
+});
+
+test("widget: com tudo fora do ar ainda responde", async () => {
+  const world = createWorld({ time: night, bank: "fora", news: "fora", quotes: "fora" });
+  const { token } = await connectWidget(world);
+  const { status, body } = await world.post({}, { "x-widget-token": token });
+  assert.equal(status, 200);
+  assert.equal(body.pages[1].value, "—");
+  assert.equal(body.pages[2].empty, "As notícias não responderam agora.");
 });
