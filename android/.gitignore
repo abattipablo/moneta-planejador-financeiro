@@ -1,0 +1,6 @@
+.gradle/
+.kotlin/
+.signing/
+build/
+local.properties
+releases/

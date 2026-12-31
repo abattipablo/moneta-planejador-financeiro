@@ -1,0 +1,13 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@color/app_background" android:fitsSystemWindows="true">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="24dp">
+    <TextView style="@style/AppText" android:text="@string/app_name" android:textSize="28sp" android:textStyle="bold" />
+    <TextView style="@style/AppText" android:text="@string/app_summary" android:textColor="@color/widget_muted" />
+    <TextView android:id="@+id/status" style="@style/AppText" android:layout_marginTop="28dp" />
+    <Button android:id="@+id/connect" style="@style/AppButton" android:text="@string/connect" />
+    <Button android:id="@+id/add" style="@style/AppButton" android:text="@string/add" />
+    <Button android:id="@+id/open" style="@style/AppButton.Plain" android:text="@string/open" />
+    <Button android:id="@+id/disconnect" style="@style/AppButton.Plain" android:text="@string/disconnect" />
+    <TextView android:id="@+id/message" style="@style/AppText" android:layout_marginTop="16dp" android:accessibilityLiveRegion="polite" android:textStyle="bold" />
+    <TextView android:id="@+id/help" style="@style/AppText" android:layout_marginTop="16dp" android:text="@string/help" android:textColor="@color/widget_muted" android:textSize="14sp" />
+  </LinearLayout>
+</ScrollView>

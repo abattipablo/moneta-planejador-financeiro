@@ -1,0 +1,9 @@
+<resources>
+  <color name="widget_background">#24211D</color>
+  <color name="widget_text">#F2EADB</color>
+  <color name="widget_muted">#B9AF9F</color>
+  <color name="widget_good">#8FD39B</color>
+  <color name="widget_bad">#FFADA1</color>
+  <color name="app_background">#171512</color>
+  <bool name="is_light">false</bool>
+</resources>

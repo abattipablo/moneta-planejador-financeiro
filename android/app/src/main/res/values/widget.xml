@@ -1,0 +1,15 @@
+<resources>
+  <string name="widget_name">Resumo do dia</string>
+  <string name="widget_description">Gastos, carteira e notícias do Moneta.</string>
+  <string name="widget_previous">Página anterior</string>
+  <string name="widget_next">Próxima página</string>
+  <string name="widget_refresh">Atualizar</string>
+  <color name="widget_background">#FFFBF0</color>
+  <color name="widget_text">#1F1D1A</color>
+  <color name="widget_muted">#6A6257</color>
+  <color name="widget_good">#176B2C</color>
+  <color name="widget_bad">#A33A2A</color>
+  <color name="app_background">#F4ECDC</color>
+  <bool name="is_light">true</bool>
+  <color name="icon_background">#161618</color>
+</resources>
