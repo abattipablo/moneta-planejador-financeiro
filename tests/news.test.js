@@ -85,6 +85,24 @@ test("com o Google recusando, usa o que estava guardado e não insiste", async (
   assert.equal(calls, 2);
 });
 
+test("quem ficou sem busca vem primeiro na próxima vez", async () => {
+  const store = createStore();
+  const assets = Array.from({ length: 12 }, (_, index) => stock(`AAA${String.fromCharCode(65 + index)}3`));
+  const queries = [];
+  let limit = 1;
+  const http = async (url) => {
+    if (queries.length >= limit) return new Response("", { status: 429 });
+    queries.push(new URL(url).searchParams.get("q"));
+    return new Response(rss());
+  };
+  assert.equal((await getNews(http, store, assets, { now, wait: 0 })).isStale, true);
+  limit = 2;
+  // Três horas depois todos estão vencidos, mas os cinco já buscados vão para o fim da fila.
+  await getNews(http, store, assets, { now: now + 3 * 3600_000, wait: 0 });
+  assert.match(queries[0], /AAAA3/);
+  assert.match(queries[1], /AAAF3.*AAAJ3/);
+});
+
 test("variação usa o pregão anterior e a semana, e cripto sem par em real passa pelo dólar", async () => {
   const seconds = (date) => Date.parse(`${date}T13:00:00Z`) / 1000;
   const days = ["2026-12-21", "2026-12-22", "2026-12-28", "2026-12-29"];

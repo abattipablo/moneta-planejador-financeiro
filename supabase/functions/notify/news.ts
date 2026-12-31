@@ -121,7 +121,9 @@ export async function getNews(http: Http, store: NewsStore, assets: Asset[], { n
   if (assets.length === 0) return { items: [], updatedAt: null, isStale: false };
   const rows = new Map((await store.load(assets.map((item) => item.ticker))).map((row) => [row.ticker, row]));
   const isFresh = (ticker: string) => now - Date.parse(rows.get(ticker)?.fetched_at ?? "") < freshAge;
-  const pending = assets.filter(({ ticker }) => !isFresh(ticker) && !(now - Date.parse(rows.get(ticker)?.tried_at ?? "") < retryAge));
+  const pending = assets.filter(({ ticker }) => !isFresh(ticker) && !(now - Date.parse(rows.get(ticker)?.tried_at ?? "") < retryAge))
+    // Se o Google parar de responder no meio, os que ficaram sem busca são os primeiros da próxima vez.
+    .sort((first, second) => (rows.get(first.ticker)?.fetched_at ?? "").localeCompare(rows.get(second.ticker)?.fetched_at ?? ""));
   const time = new Date(now).toISOString();
   let failed = false;
   for (const [index, group] of groupAssets(pending).entries()) {

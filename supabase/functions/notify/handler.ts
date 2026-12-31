@@ -159,10 +159,10 @@ export function createNotifyHandler(
     return found;
   }
 
-  const loadNews = (assets: { ticker: string; type: string }[]) => getNews(http, {
+  const loadNews = (assets: { ticker: string; type: string }[], wait?: number) => getNews(http, {
     load: async (tickers) => await read(`news_cache?select=ticker,items,fetched_at,tried_at&ticker=in.(${tickers.join(",")})`) as NewsRow[],
     save: (rows) => write("POST", "news_cache?on_conflict=ticker", rows, "resolution=merge-duplicates,return=minimal"),
-  }, assets.filter((item) => readAssets([item]).length > 0), { now: clock() });
+  }, assets.filter((item) => readAssets([item]).length > 0), { now: clock(), wait });
 
   /** Uma parte que falha não impede o resto do resumo. */
   async function attempt<T>(task: Promise<T>, fallback: T) {
@@ -313,6 +313,8 @@ export function createNotifyHandler(
     // Depois das 20h o agendador só volta para tentar de novo o resumo da noite.
     if (time.hour > 20) return;
     await notifyUser(user, devices, vapid, time.date, data, sent);
+    // Completa aos poucos as notícias que o Google recusou. Aqui ninguém está esperando, então as pausas são maiores.
+    await attempt(data.held().then((held) => loadNews(held, 6000)), null);
     // O banco vem por último porque pode demorar. O que ele trouxer entra nos avisos da próxima hora.
     if (ages.length === 0) await syncBank(user, time.date);
   }
